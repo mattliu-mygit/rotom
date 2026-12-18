@@ -1,7 +1,9 @@
 //! `status`: Prompting Time's status format 2. Rotom's row says whether it runs, whether it is
 //! paused, how often it polls, and when it polls next, such as `Polling every 10 min · next
-//! 1:40 PM`. Each task is an item: ready and failed ones first, newest first, then done ones. It
-//! reads files only, never Slack or the Keychain, since Prompting Time runs it often.
+//! 1:40 PM`. Each task is an item: ready and failed ones first, then open pings, then done ones,
+//! each newest first; past the first 50, Prompting Time's limit, the oldest done ones are left out
+//! and `truncated` says so (the page lists them all). It reads files only, never Slack or the
+//! Keychain, since Prompting Time runs it often.
 
 use std::fs;
 use std::path::Path;
@@ -11,7 +13,7 @@ use jiff::tz::TimeZone;
 use prompting_time_plugin::run_lock;
 use prompting_time_plugin::status::{Agent, Blocker, Dot, Item, Status};
 
-use crate::tasks::{self, State, Task};
+use crate::tasks::{self, Kind, Reason, State, Task};
 use crate::{Result, settings, signin, state};
 
 pub fn print() -> Result<()> {
@@ -55,6 +57,7 @@ fn status(state: &Path) -> Status {
         dot: Dot::Idle,
     };
     blockers.extend(signin::blocker(state));
+    blockers.extend(pings_blocker(state));
     let mut status = Status::new(Some(agent), blockers, items(state));
     status.paused = Some(paused);
     status
@@ -72,22 +75,45 @@ fn next_poll(state: &Path) -> Option<String> {
     )
 }
 
-/// The tasks as rows: those that need Matt first, then the rest, each newest first. It reads every
-/// task file on each status, which is fine for hundreds; prune old done tasks once there are
-/// thousands.
+/// The "Rotom can't read your Slack pings" blocker, while the last poll couldn't read Slack's
+/// Activity or Threads view.
+fn pings_blocker(state: &Path) -> Option<Blocker> {
+    let problem = fs::read_to_string(state.join(state::SLACK_PINGS_PROBLEM)).ok()?;
+    Some(Blocker {
+        id: "slack-pings".into(),
+        title: format!("Rotom can't read your Slack pings: {}", problem.trim()),
+        dot: Dot::Error,
+        route: "/".into(),
+        action: None,
+    })
+}
+
+/// The tasks as rows: those that need Matt first, then open pings, then done ones, each newest
+/// first. It reads every task file on each status, which is fine for hundreds; prune old done
+/// tasks once there are thousands.
 fn items(state: &Path) -> Vec<Item> {
     let mut tasks = tasks::all(state);
     tasks.sort_by(|a, b| {
-        let waiting = |task: &Task| matches!(task.state, State::Ready | State::Failed);
-        waiting(b)
-            .cmp(&waiting(a))
+        let tier = |task: &Task| match task.state {
+            State::Ready | State::Failed => 0,
+            State::Open => 1,
+            State::Done | State::Skipped => 2,
+        };
+        tier(a)
+            .cmp(&tier(b))
             .then_with(|| b.updated_at.cmp(&a.updated_at))
             .then_with(|| b.ts.cmp(&a.ts))
     });
-    tasks.iter().map(item).collect()
+    tasks
+        .iter()
+        .map(|task| match task.kind {
+            Kind::LinkSwap => link_swap_item(task),
+            Kind::Ping => ping_item(task),
+        })
+        .collect()
 }
 
-fn item(task: &Task) -> Item {
+fn link_swap_item(task: &Task) -> Item {
     let links = match task.links.len() {
         1 => "1 Devin link".to_string(),
         count => format!("{count} Devin links"),
@@ -95,7 +121,8 @@ fn item(task: &Task) -> Item {
     let when = local_time(&task.ts);
     let place = &task.channel_label;
     let (group, dot, title, actions) = match task.state {
-        State::Ready => (
+        // No link swap is open; only pings are.
+        State::Ready | State::Open => (
             "ready",
             Dot::Attention,
             format!("Swap {links} in your message in {place} ({when})"),
@@ -137,6 +164,56 @@ fn item(task: &Task) -> Item {
         group: group.into(),
         title,
         detail: Some(detail),
+        dot,
+        project: None,
+        updated_at: task.updated_at.clone(),
+        route: format!("/tasks/{}", task.id),
+        actions: actions.into_iter().map(String::from).collect(),
+    }
+}
+
+/// The most of a ping's text a row shows.
+const DETAIL_CHARS: usize = 300;
+
+fn ping_item(task: &Task) -> Item {
+    let from = task.from.as_deref().unwrap_or("Someone");
+    let place = &task.channel_label;
+    let when = local_time(&task.ts);
+    let title = match task.reason {
+        Some(Reason::Mention) => format!("{from} mentioned you in {place} ({when})"),
+        Some(Reason::GroupMention) => {
+            format!("{from} mentioned a group you're in, in {place} ({when})")
+        }
+        Some(Reason::Keyword) => format!("{from} used one of your keywords in {place} ({when})"),
+        Some(Reason::Thread) => {
+            format!("{from} replied in a thread you follow in {place} ({when})")
+        }
+        Some(Reason::Dm) => format!("{from} messaged you in {place} ({when})"),
+        Some(Reason::Reaction) => format!(
+            "{from} reacted :{}: to your message in {place} ({when})",
+            task.reaction.as_deref().unwrap_or("?")
+        ),
+        None => format!("{from} pinged you in {place} ({when})"),
+    };
+    let (group, dot, actions) = match task.state {
+        State::Open | State::Ready | State::Failed => {
+            ("pings", Dot::Idle, vec!["open", "done", "skip"])
+        }
+        State::Done => ("done", Dot::Success, vec!["open"]),
+        State::Skipped => ("done", Dot::Idle, vec!["open"]),
+    };
+    let detail = task.text.as_ref().map(|text| {
+        let text = text.trim();
+        match text.char_indices().nth(DETAIL_CHARS) {
+            Some((end, _)) => format!("{}…", &text[..end]),
+            None => text.to_owned(),
+        }
+    });
+    Item {
+        id: task.id.clone(),
+        group: group.into(),
+        title,
+        detail,
         dot,
         project: None,
         updated_at: task.updated_at.clone(),

@@ -66,6 +66,16 @@ enum Command {
         #[arg(long = "item", value_name = "TASK_ID")]
         item: String,
     },
+    /// Moves a ping to Done; Slack is unchanged.
+    Done {
+        #[arg(long = "item", value_name = "TASK_ID")]
+        item: String,
+    },
+    /// Opens a task's Slack message with macOS's `open`.
+    Open {
+        #[arg(long = "item", value_name = "TASK_ID")]
+        item: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -92,6 +102,8 @@ fn main() -> ExitCode {
             }
         },
         Command::Skip { item } => actions::skip(&item),
+        Command::Done { item } => actions::done(&item),
+        Command::Open { item } => actions::open(&item),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

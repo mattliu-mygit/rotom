@@ -25,6 +25,9 @@ pub const LOG: &str = "log.jsonl";
 pub const SLACK_CURSOR: &str = "slack-cursor";
 /// Present while Slack needs Matt to sign in again: JSON naming why (`signin.rs`).
 pub const SLACK_SIGN_IN: &str = "slack-sign-in";
+/// Present while the last poll couldn't read Slack's Activity or Threads view: why, as text
+/// (`poll.rs`).
+pub const SLACK_PINGS_PROBLEM: &str = "slack-pings-problem";
 /// The requests confirm actions saved for Prompting Time to show, `requests/<action>-<id>.json`.
 pub const REQUESTS: &str = "requests";
 

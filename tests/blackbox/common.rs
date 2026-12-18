@@ -94,6 +94,14 @@ impl Rotom {
         serde_json::from_str(&self.ok(&["status"])).unwrap()
     }
 
+    /// `status`, failing the test unless it fits Prompting Time's status format 2.
+    pub fn checked_status(&self) -> Value {
+        let status = self.status();
+        let errors = schema_errors(prompting_time_plugin::schemas::STATUS_V2, &status);
+        assert!(errors.is_empty(), "{status}: {errors:#?}");
+        status
+    }
+
     /// Starts `rotom run`, its output in `<root>/run.log`, and waits until it holds the run lock.
     pub fn start(&self) -> Running {
         self.start_command(self.command(&["run"]))

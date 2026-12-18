@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "items": [
+    {"is_unread": true, "feed_ts": "1700000900.000100", "key": "at_user-C0000000001-1700000900.000100", "item": {"type": "at_user", "message": {"ts": "1700000900.000100", "channel": "C0000000001", "is_broadcast": false, "author_user_id": "U0000000002"}}, "is_archived": false, "is_bot": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000850.000100", "key": "at_user-C0000000001-1700000850.000100", "item": {"type": "at_user", "message": {"ts": "1700000850.000100", "thread_ts": "1700000700.000100", "channel": "C0000000001", "is_broadcast": false, "author_user_id": "U0000000002"}}, "is_archived": false, "is_bot": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000800.000100", "key": "at_channel-C0000000002-1700000800.000100", "item": {"type": "at_channel", "message": {"ts": "1700000800.000100", "channel": "C0000000002", "is_broadcast": false, "author_user_id": "U0000000003"}}, "is_archived": false, "is_bot": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000750.000100", "key": "keyword-C0000000002-1700000750.000100", "item": {"type": "keyword", "message": {"ts": "1700000750.000100", "channel": "C0000000002", "author_user_id": "U0000000003"}}, "is_archived": false, "is_bot": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000700.000200", "key": "thread_v2-C0000000001-1700000500.000100", "item": {"type": "thread_v2", "bundle_info": {"payload": {"thread_entry": {"channel_id": "C0000000001", "latest_ts": "1700000700.000200", "thread_ts": "1700000500.000100", "unread_msg_count": 2}}}}, "is_archived": false, "is_bot": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000650.000100", "key": "dm-D0000000001", "item": {"type": "dm", "bundle_info": {"payload": {"dm_entry": {"latest_message": {"ts": "1700000650.000100", "channel": "D0000000001"}}}}}, "is_archived": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000600.000100", "key": "bot_dm_bundle-D0000000002", "item": {"type": "bot_dm_bundle", "bundle_info": {"unread_count": 1, "payload": {"message": {"ts": "1700000600.000100", "channel": "D0000000002"}}}}, "is_archived": false, "is_bot": true, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000580.000000", "key": "saved_reminder.0000000000001.1.0", "item": {"type": "saved_reminder", "saved_reminder_payload": {"date_due": 1700000580, "item_id": "Sa0000000001", "item_type": "reminder"}}, "is_archived": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000570.000100", "key": "channel-C0000000003", "item": {"type": "channel", "bundle_info": {"payload": {"channel_entry": {"latest_message": {"channel": "C0000000003", "ts": "1700000570.000100"}}}}}, "is_archived": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000560.000100", "key": "at_user-bad", "item": {"type": "at_user", "message": false}, "is_archived": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000550.000100", "key": "at_user-no-ts", "item": {"type": "at_user", "message": {"channel": "C0000000001", "author_user_id": "U0000000002"}}, "is_archived": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000540.000100", "key": "at_user-bad-channel", "item": {"type": "at_user", "message": {"ts": "1700000540.000100", "channel": "../C1", "author_user_id": "U0000000002"}}, "is_archived": false, "version": "0000"},
+    {"is_unread": false, "feed_ts": "1700000500.000100", "key": "at_user-C0000000001-1700000500.000100", "item": {"type": "at_user", "message": {"ts": "1700000500.000100", "channel": "C0000000001", "author_user_id": "U0000000002"}}, "is_archived": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000450.000000", "key": "message_reaction-C0000000001-1700000400.000100", "item": {"type": "message_reaction", "message": {"ts": "1700000400.000100", "channel": "C0000000001"}, "reaction": {"user": "U0000000003", "name": "tada"}}, "is_archived": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000440.000000", "key": "message_reaction-no-name", "item": {"type": "message_reaction", "message": {"ts": "1700000300.000100", "channel": "C0000000001"}, "reaction": {"user": "U0000000003"}}, "is_archived": false, "version": "0000"},
+    {"is_unread": true, "feed_ts": "1700000430.000000", "key": "no-type", "item": {}, "is_archived": false, "version": "0000"}
+  ],
+  "response_metadata": {"next_cursor": "Y3Vyc29yLWZha2U="}
+}

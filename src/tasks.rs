@@ -1,11 +1,12 @@
 //! Rotom's tasks, one JSON file each in `<state>/tasks/<id>.json`, which `status` reads into rows.
 //! A task's ID names its message, such as `swap-C0123-1700000000-000100`, so a poll that finds the
-//! same message again sees its task and skips it.
+//! same message again sees its task and skips it. A ping's file stays after Done or Skip, so a ping
+//! Slack still lists as unread stays done.
 //!
 //! `rotom run` and the actions each rewrite a task file whole, without a lock; the poll only
-//! changes `failed` tasks and the actions only `ready` and `failed` ones, so the one overlap is a
-//! Skip on a failed task while a poll retries it, where the poll's write can win. Add a lock if
-//! that shows up.
+//! changes `failed` tasks and adds new pings, and the actions only change `ready`, `failed`, and
+//! `open` ones, so the one overlap is a Skip on a failed task while a poll retries it, where the
+//! poll's write can win. Add a lock if that shows up.
 
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -19,6 +20,27 @@ use crate::{Result, state};
 pub enum Kind {
     /// Swap the Devin session links in Matt's message for their pull requests.
     LinkSwap,
+    /// Something in Slack's Activity or Threads view that pinged Matt: a mention, a DM, a reply in
+    /// a thread he follows, or a reaction to his message.
+    Ping,
+}
+
+/// Why a ping pinged Matt, from the Activity view's item type or the Threads view.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// `@Matt` (`at_user`), also in a channel he hasn't joined (`unjoined_channel_mention`).
+    Mention,
+    /// `@channel`, `@here`, `@everyone`, or a user group he is in.
+    GroupMention,
+    /// One of his highlight words (`keyword`).
+    Keyword,
+    /// New replies in a thread he follows (`thread_v2`, or the Threads view).
+    Thread,
+    /// A direct message, from a person or a bot (`dm`, `bot_dm_bundle`).
+    Dm,
+    /// A reaction to his message (`message_reaction`).
+    Reaction,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,6 +54,8 @@ pub enum State {
     Done,
     /// Matt chose Skip; Rotom leaves it alone.
     Skipped,
+    /// A ping waiting in Pings until Matt marks it Done or skips it.
+    Open,
 }
 
 impl State {
@@ -42,6 +66,7 @@ impl State {
             State::Failed => "failed",
             State::Done => "done",
             State::Skipped => "skipped",
+            State::Open => "open",
         }
     }
 }
@@ -66,7 +91,22 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_ts: Option<String>,
     pub permalink: String,
+    /// A link swap's links; none on a ping.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
+    /// A ping's reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+    /// Who pinged: the person's Slack name, or their user ID when Slack didn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The message's text as Slack had it when the poll found the ping; None when Slack no longer
+    /// had the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The emoji's name of a reaction ping, such as `tada`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
     /// RFC 3339.
@@ -77,6 +117,17 @@ pub struct Task {
 /// The ID of the link swap for the message `ts` in `channel`.
 pub fn link_swap_id(channel: &str, ts: &str) -> String {
     format!("swap-{channel}-{}", ts.replace('.', "-"))
+}
+
+/// The ID of the ping for the message `ts` in `channel`.
+pub fn ping_id(channel: &str, ts: &str) -> String {
+    format!("ping-{channel}-{}", ts.replace('.', "-"))
+}
+
+/// The ID of the ping for new replies in the thread under `thread_ts`: one per thread, so a thread
+/// Matt marked Done stays done when more replies arrive.
+pub fn thread_id(channel: &str, thread_ts: &str) -> String {
+    format!("thread-{channel}-{}", thread_ts.replace('.', "-"))
 }
 
 /// The file of task `id`; refuses an ID that could name a file outside `tasks/`, since IDs arrive

@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "threads": [
+    {"root_msg": {"type": "message", "channel": "C0000000001", "user": "U0000000002", "text": "made-up thread parent", "ts": "1700000500.000100", "thread_ts": "1700000500.000100", "reply_count": 3, "latest_reply": "1700000700.000200", "last_read": "1700000600.000100", "subscribed": true}, "unread_replies": [], "latest_replies": []},
+    {"root_msg": {"type": "message", "channel": "C0000000002", "user": "U0000000001", "text": "read thread", "ts": "1700000400.000100", "thread_ts": "1700000400.000100", "reply_count": 1, "latest_reply": "1700000450.000100", "last_read": "1700000450.000100", "subscribed": true}},
+    {"root_msg": {"type": "message", "channel": "C0000000002", "user": "U0000000003", "text": "unsubscribed", "ts": "1700000300.000100", "thread_ts": "1700000300.000100", "latest_reply": "1700000420.000100", "last_read": "1700000300.000100", "subscribed": false}},
+    {"root_msg": {"type": "message", "channel": "C0000000002", "ts": "1700000200.000100", "thread_ts": "1700000200.000100", "latest_reply": "1700000410.000100", "subscribed": true}},
+    {"root_msg": {"type": "message", "channel": "not an id", "ts": "1700000100.000100", "thread_ts": "1700000100.000100", "latest_reply": "1700000400.000100", "last_read": "1700000100.000100", "subscribed": true}},
+    {"root_msg": false},
+    {"root_msg": {"type": "message", "channel": "D0000000001", "user": "U0000000003", "text": "a DM thread", "ts": "1700000050.000100", "latest_reply": "1700000390.000100", "last_read": "1700000060.000100", "subscribed": true}}
+  ],
+  "total_unread_replies": 3,
+  "new_threads_count": 0,
+  "has_more": true,
+  "max_ts": "1700004000.000000"
+}

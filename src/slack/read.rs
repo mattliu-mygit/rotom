@@ -1,6 +1,18 @@
-//! Reading one message's current text, which `send` builds its request from.
+//! Reading one message as Slack has it now, which `send` builds its request from and the poll
+//! reads a ping's text from, and the names of the people and conversations pings come from.
 
-use super::{Error, Slack};
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+use super::{Error, Slack, search};
+
+/// A message as Slack has it now.
+pub struct Message {
+    /// Who sent it; None for a bot's message without a user.
+    pub user: Option<String>,
+    pub text: String,
+}
 
 /// The text of the message `ts` in `channel` (a reply in the thread `thread_ts`), as Slack has it
 /// now; None when Slack no longer has it, such as after Matt deleted it.
@@ -10,6 +22,17 @@ pub fn text(
     ts: &str,
     thread_ts: Option<&str>,
 ) -> Result<Option<String>, Error> {
+    Ok(message(slack, channel, ts, thread_ts)?.map(|message| message.text))
+}
+
+/// The message `ts` in `channel` (a reply in the thread `thread_ts`), as Slack has it now; None
+/// when Slack no longer has it.
+pub fn message(
+    slack: &Slack,
+    channel: &str,
+    ts: &str,
+    thread_ts: Option<&str>,
+) -> Result<Option<Message>, Error> {
     // conversations.history holds only a channel's top-level messages, so a reply is read from
     // its thread.
     let answer = match thread_ts {
@@ -35,11 +58,68 @@ pub fn text(
             ],
         )?,
     };
-    Ok(answer["messages"]
+    let Some(found) = answer["messages"]
         .as_array()
         .into_iter()
         .flatten()
         .find(|message| message["ts"] == ts)
-        .and_then(|message| message["text"].as_str())
-        .map(str::to_owned))
+    else {
+        return Ok(None);
+    };
+    Ok(found["text"].as_str().map(|text| Message {
+        user: found["user"].as_str().map(str::to_owned),
+        text: text.to_owned(),
+    }))
+}
+
+/// The names of people (`users.info`) and conversations (`conversations.info`), each asked once
+/// per poll. When Slack can't say, for a reason other than the session, the name is the ID, so one
+/// failed lookup doesn't drop a ping.
+#[derive(Default)]
+pub struct Names {
+    people: HashMap<String, String>,
+    places: HashMap<String, String>,
+}
+
+impl Names {
+    /// The person's name as Slack shows it: their display name, else their full name, else their
+    /// user name.
+    pub fn person(&mut self, slack: &Slack, user: &str) -> Result<String, Error> {
+        if let Some(name) = self.people.get(user) {
+            return Ok(name.clone());
+        }
+        let name = match slack.call("users.info", &[("user", user)]) {
+            Ok(answer) => {
+                let person = &answer["user"];
+                [
+                    &person["profile"]["display_name"],
+                    &person["real_name"],
+                    &person["name"],
+                ]
+                .into_iter()
+                .filter_map(Value::as_str)
+                .find(|name| !name.trim().is_empty())
+                .unwrap_or(user)
+                .to_owned()
+            }
+            Err(Error::Failed(_)) => user.to_owned(),
+            Err(error) => return Err(error),
+        };
+        self.people.insert(user.to_owned(), name.clone());
+        Ok(name)
+    }
+
+    /// How a row names the conversation: `#name`, `a DM`, or `a group DM`.
+    pub fn place(&mut self, slack: &Slack, channel: &str) -> Result<String, Error> {
+        if let Some(label) = self.places.get(channel) {
+            return Ok(label.clone());
+        }
+        let label = match slack.call("conversations.info", &[("channel", channel)]) {
+            Ok(answer) => search::label(&answer["channel"]).unwrap_or_else(|| channel.to_owned()),
+            Err(Error::Failed(_)) => channel.to_owned(),
+            Err(error) => return Err(error),
+        };
+        self.places.insert(channel.to_owned(), label.clone());
+        Ok(label)
+    }
 }

@@ -72,13 +72,7 @@ pub fn devin_link_messages(slack: &Slack, since: Timestamp) -> Result<Vec<Messag
 
 fn message(found: &Value) -> Option<Message> {
     let channel = &found["channel"];
-    let channel_label = if channel["is_im"] == true {
-        "a DM".to_owned()
-    } else if channel["is_mpim"] == true {
-        "a group DM".to_owned()
-    } else {
-        format!("#{}", channel["name"].as_str()?)
-    };
+    let channel_label = label(channel)?;
     let ts = found["ts"].as_str()?.to_owned();
     let permalink = found["permalink"].as_str().unwrap_or_default().to_owned();
     Some(Message {
@@ -89,6 +83,17 @@ fn message(found: &Value) -> Option<Message> {
         permalink,
         text: found["text"].as_str()?.to_owned(),
     })
+}
+
+/// How a row names a conversation Slack describes as `channel`: `#name`, `a DM`, or `a group DM`.
+pub(super) fn label(channel: &Value) -> Option<String> {
+    if channel["is_im"] == true {
+        Some("a DM".to_owned())
+    } else if channel["is_mpim"] == true {
+        Some("a group DM".to_owned())
+    } else {
+        Some(format!("#{}", channel["name"].as_str()?))
+    }
 }
 
 /// The `thread_ts` of a reply's permalink, such as

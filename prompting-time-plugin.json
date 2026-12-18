@@ -3,7 +3,7 @@
   "name": "rotom",
   "title": "Rotom",
   "version": "0.1.0",
-  "description": "Watches Slack for menial chores and does them once you confirm. It finds your messages with Devin session links, looks up the GitHub pull request each session opened, and offers to swap the links, marking the edit as from Rotom AI. It reads Slack as you, with the browser session you copy into the Keychain.",
+  "description": "Watches Slack for menial chores and does them once you confirm. It finds your messages with Devin session links, looks up the GitHub pull request each session opened, and offers to swap the links, marking the edit as from Rotom AI. It lists what pinged you in Slack's Activity and Threads views as Pings, each with Open and Done, and marks nothing read in Slack. It reads Slack as you, with the browser session you copy into the Keychain.",
   "start": ["bin/rotom", "run"],
   "prerequisites": [],
   "page": { "entry": "page-placeholder/index.html", "protocol": 2 },
@@ -16,11 +16,11 @@
       { "id": "working", "title": "Working", "needs_you": false, "order": 4 },
       { "id": "done", "title": "Done", "needs_you": false, "order": 5 }
     ],
-    "item_actions": ["send", "skip"]
+    "item_actions": ["send", "skip", "open", "done"]
   },
   "settings": "schemas/settings.json",
   "actions": [
-    { "name": "status", "title": "Status", "description": "Prints Prompting Time's status format 2: whether Rotom runs or is paused, how often it polls, and when it polls next. Reads files only.", "command": ["bin/rotom", "status"], "confirm": false, "timeout_seconds": 120 },
+    { "name": "status", "title": "Status", "description": "Prints Prompting Time's status format 2: whether Rotom runs or is paused, how often it polls, when it polls next, and its tasks and pings, newest first. Reads files only.", "command": ["bin/rotom", "status"], "confirm": false, "timeout_seconds": 120 },
     { "name": "round", "title": "Poll now", "description": "Asks the running Rotom to poll now, also while it is paused, and returns once it starts.", "command": ["bin/rotom", "round"], "confirm": false, "timeout_seconds": 120 },
     { "name": "pause", "title": "Pause", "description": "Skips the scheduled polls until you resume, also after Rotom starts again.", "command": ["bin/rotom", "pause"], "confirm": false, "timeout_seconds": 120 },
     { "name": "resume", "title": "Resume", "description": "Ends a pause.", "command": ["bin/rotom", "resume"], "confirm": false, "timeout_seconds": 120 },
@@ -28,6 +28,8 @@
     { "name": "save-settings", "title": "Save settings", "description": "Checks the changed settings against the schema and saves them in settings.toml in Rotom's state folder, keeping its comments.", "command": ["bin/rotom", "save-settings"], "confirm": false, "timeout_seconds": 120 },
     { "name": "sign-in", "title": "Sign in to Slack", "description": "Checks the Slack session you copied into the Keychain (service rotom, accounts slack-token and slack-cookie) with Slack's auth.test and says whose it is. It opens no login window: when the session is missing or Slack refuses it, it names the two security commands that copy one in.", "command": ["bin/rotom", "sign-in"], "confirm": false, "timeout_seconds": 120 },
     { "name": "send", "title": "Send", "description": "Edits your Slack message: swaps its Devin session links for their GitHub pull requests and adds the last line \"edited by Rotom AI\". It builds the edit from the message as Slack has it now, so an edit you made since shows in the confirmation.", "command": ["bin/rotom", "send"], "confirm": true, "timeout_seconds": 300 },
-    { "name": "skip", "title": "Skip", "description": "Moves the task to Done as skipped. Slack is unchanged.", "command": ["bin/rotom", "skip"], "confirm": false, "timeout_seconds": 120 }
+    { "name": "skip", "title": "Skip", "description": "Moves the task to Done as skipped. Slack is unchanged.", "command": ["bin/rotom", "skip"], "confirm": false, "timeout_seconds": 120 },
+    { "name": "open", "title": "Open", "description": "Opens the message in Slack, through macOS's open command. Rotom opens only links to messages on your Slack workspace.", "command": ["bin/rotom", "open"], "confirm": false, "timeout_seconds": 120 },
+    { "name": "done", "title": "Done", "description": "Moves the ping to Done. Slack is unchanged: Rotom marks nothing read there, and keeps the ping done when Slack lists it again.", "command": ["bin/rotom", "done"], "confirm": false, "timeout_seconds": 120 }
   ]
 }

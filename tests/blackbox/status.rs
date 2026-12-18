@@ -3,21 +3,12 @@
 
 use std::fs;
 
-use serde_json::Value;
-
 use crate::common::*;
-
-fn checked_status(rotom: &Rotom) -> Value {
-    let status = rotom.status();
-    let errors = schema_errors(prompting_time_plugin::schemas::STATUS_V2, &status);
-    assert!(errors.is_empty(), "{status}: {errors:#?}");
-    status
-}
 
 #[test]
 fn status_says_whether_rotom_runs_and_how_often_it_polls() {
     let rotom = Rotom::new();
-    let stopped = checked_status(&rotom);
+    let stopped = rotom.checked_status();
     assert_eq!(stopped["agent"]["words"], "Not running");
     assert_eq!(stopped["paused"], false);
     assert_eq!(stopped["items"], serde_json::json!([]));
@@ -26,7 +17,7 @@ fn status_says_whether_rotom_runs_and_how_often_it_polls() {
     wait_for("the next poll's time", || {
         rotom.state.join("next-poll").exists()
     });
-    let running = checked_status(&rotom);
+    let running = rotom.checked_status();
     let words = running["agent"]["words"].as_str().unwrap();
     // Such as "Polling every 10 min · next 1:40 PM".
     let next = words
@@ -40,7 +31,7 @@ fn status_says_whether_rotom_runs_and_how_often_it_polls() {
 fn pause_skips_scheduled_polls_but_not_round_and_resume_ends_it() {
     let rotom = Rotom::new();
     rotom.ok(&["pause"]);
-    let paused = checked_status(&rotom);
+    let paused = rotom.checked_status();
     assert_eq!(paused["paused"], true);
     assert_eq!(paused["agent"]["words"], "Paused");
 
@@ -50,7 +41,7 @@ fn pause_skips_scheduled_polls_but_not_round_and_resume_ends_it() {
         rotom.log().contains("skipped a poll: Rotom is paused")
     });
     assert!(rotom.last_poll().is_none());
-    assert_eq!(checked_status(&rotom)["paused"], true);
+    assert_eq!(rotom.checked_status()["paused"], true);
 
     // Poll now still polls.
     rotom.ok(&["round"]);
@@ -59,7 +50,7 @@ fn pause_skips_scheduled_polls_but_not_round_and_resume_ends_it() {
 
     rotom.ok(&["resume"]);
     assert!(!rotom.state.join("paused").exists());
-    let resumed = checked_status(&rotom);
+    let resumed = rotom.checked_status();
     assert_eq!(resumed["paused"], false);
     assert!(
         resumed["agent"]["words"]
@@ -76,7 +67,7 @@ fn unreadable_settings_show_as_a_blocker() {
     let rotom = Rotom::new();
     fs::create_dir_all(&rotom.state).unwrap();
     fs::write(rotom.state.join("settings.toml"), "poll_minutes = 2\n").unwrap();
-    let status = checked_status(&rotom);
+    let status = rotom.checked_status();
     let blocker = &status["blockers"][0];
     assert_eq!(blocker["id"], "settings");
     assert_eq!(blocker["dot"], "error");

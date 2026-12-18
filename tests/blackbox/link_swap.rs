@@ -41,15 +41,8 @@ fn world() -> World {
     }
 }
 
-fn checked_status(rotom: &Rotom) -> Value {
-    let status = rotom.status();
-    let errors = schema_errors(prompting_time_plugin::schemas::STATUS_V2, &status);
-    assert!(errors.is_empty(), "{status}: {errors:#?}");
-    status
-}
-
 fn items(rotom: &Rotom) -> Vec<Value> {
-    checked_status(rotom)["items"].as_array().unwrap().clone()
+    rotom.checked_status()["items"].as_array().unwrap().clone()
 }
 
 /// `send --item <id> --print`: the saved request, parsed, and the fingerprint.
@@ -261,7 +254,7 @@ fn a_session_slack_refuses_shows_the_sign_in_blocker_until_sign_in_succeeds() {
         poll["error"].as_str().unwrap().contains("invalid_auth"),
         "{poll}"
     );
-    let status = checked_status(&rotom);
+    let status = rotom.checked_status();
     let blocker = &status["blockers"][0];
     assert_eq!(blocker["id"], "slack-sign-in");
     assert_eq!(blocker["action"], "sign-in");
@@ -296,7 +289,7 @@ fn with_no_session_in_the_keychain_sign_in_says_how_to_copy_one_in() {
             .contains("no Slack session in the Keychain"),
         "{poll}"
     );
-    let status = checked_status(&rotom);
+    let status = rotom.checked_status();
     let blocker = &status["blockers"][0];
     assert_eq!(blocker["action"], "sign-in");
     let title = blocker["title"].as_str().unwrap();
@@ -321,7 +314,7 @@ fn with_no_session_in_the_keychain_sign_in_says_how_to_copy_one_in() {
         "Signed in to Slack as example.user on https://example-team.slack.com/\n"
     );
     assert_eq!(slack.calls("auth.test").len(), 1);
-    assert_eq!(checked_status(&rotom)["blockers"], json!([]));
+    assert_eq!(rotom.checked_status()["blockers"], json!([]));
 }
 
 #[test]

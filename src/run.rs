@@ -96,15 +96,21 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// One poll (`poll.rs`), recorded in `last-poll`: `{"at", "trigger", "added"}`, or `"error"` in
-/// place of `added`. A failed poll is logged and the schedule goes on.
+/// One poll (`poll.rs`), recorded in `last-poll`: `{"at", "trigger", "added"}`, plus `"error"`
+/// naming what failed; a poll that couldn't read Slack at all has `"error"` alone. A failed poll is
+/// logged and the schedule goes on.
 fn poll(state: &Path, settings: &Settings, trigger: &str) {
     let at = Timestamp::now();
     let mut record = json!({"at": at.to_string(), "trigger": trigger});
     match crate::poll::poll(state, settings) {
-        Ok(added) => {
-            println!("{at} polled ({trigger}): {added} new tasks");
-            record["added"] = added.into();
+        Ok(report) => {
+            println!("{at} polled ({trigger}): {} new tasks", report.added);
+            record["added"] = report.added.into();
+            if !report.problems.is_empty() {
+                let error = report.problems.join("; ");
+                eprintln!("{at} poll ({trigger}) partly failed: {error}");
+                record["error"] = error.into();
+            }
         }
         Err(error) => {
             eprintln!("{at} poll ({trigger}) failed: {error}");
