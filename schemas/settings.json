@@ -1,0 +1,16 @@
+{
+  "title": "Rotom settings",
+  "description": "Saved in $XDG_STATE_HOME/rotom/settings.toml (default ~/.local/state/rotom/settings.toml), which keeps the comments you write there. A change applies at once.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "poll_minutes": {
+      "title": "Poll every (minutes)",
+      "description": "How long Rotom waits after a poll before the next one, from 5 to 60 minutes. Poll now polls at once, whatever this says.",
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 60,
+      "default": 10
+    }
+  }
+}

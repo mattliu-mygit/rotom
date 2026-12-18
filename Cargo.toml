@@ -1,0 +1,22 @@
+[package]
+name = "rotom"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Rotom's single binary: Prompting Time's start command (rotom run) and the plugin's actions"
+
+[dependencies]
+# The plugin side of Prompting Time's plugin contract, pinned by rev; bump the rev to take a new one.
+prompting-time-plugin = { git = "file:///Users/mliu/repos/prompting-time-plugin-kit", rev = "0f4d09905c2b705c417523e79fee14ba93372847" }
+clap = { version = "4", features = ["derive"] }
+jiff = "1"
+jsonschema = { version = "0.63", default-features = false }
+libc = "0.2"
+serde_json = "1"
+toml_edit = "0.25"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+strip = true

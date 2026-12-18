@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs Rotom's binary, libexec/rotom, with the arguments given: `bin/rotom run` is Prompting Time's
+# start command, and each action is `bin/rotom <action>`. A release archive carries libexec/rotom; a
+# checkout builds it with
+# `cargo build --release && mkdir -p libexec && install -m 755 target/release/rotom libexec/rotom`.
+#
+# The binary replaces this script (exec), keeping its process ID, so `ps` shows
+# `<folder>/libexec/rotom run`. Its last path component, rotom, is the start program's file name
+# (bin/rotom), which Prompting Time's run lock check and Rotom's own look for.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+native="$root/libexec/rotom"
+if [[ ! -x "$native" ]]; then
+  echo "rotom: $native is missing; build it with \`cargo build --release && mkdir -p libexec && install -m 755 target/release/rotom libexec/rotom\`" >&2
+  exit 1
+fi
+exec "$native" "$@"
