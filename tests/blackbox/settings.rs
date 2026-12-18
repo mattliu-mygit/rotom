@@ -10,7 +10,14 @@ use crate::common::*;
 #[test]
 fn get_settings_prints_the_defaults_before_any_save() {
     let rotom = Rotom::new();
-    assert_eq!(rotom.ok(&["get-settings"]), "{\"poll_minutes\":10}\n");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&rotom.ok(&["get-settings"])).unwrap(),
+        json!({
+            "poll_minutes": 10,
+            "workspace_url": "https://example.slack.com",
+            "devin_org": "",
+        })
+    );
 }
 
 #[test]
@@ -34,6 +41,14 @@ fn save_settings_refuses_values_outside_the_schema_and_leaves_the_file_alone() {
             "poll_minutes: 7.5 is not of type \"integer\"",
         ),
         (r#"{"poll_minute": 7}"#, "'poll_minute' was unexpected"),
+        (
+            r#"{"workspace_url": "http://example.slack.com"}"#,
+            "workspace_url: \"http://example.slack.com\" does not match",
+        ),
+        (
+            r#"{"devin_org": "abc"}"#,
+            "devin_org: \"abc\" does not match",
+        ),
         ("[]", "the settings must be one JSON object"),
     ] {
         let out = rotom.run(&["save-settings", changes]);
@@ -56,14 +71,15 @@ fn save_settings_keeps_comments_in_settings_toml() {
     .unwrap();
     let saved = rotom.ok(&["save-settings", r#"{"poll_minutes": 30}"#]);
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
-        json!({"poll_minutes": 30})
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap()["poll_minutes"],
+        30
     );
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         "# Rotom, slower on busy days\npoll_minutes = 30 # was 10\n# the end\n"
     );
-    assert_eq!(rotom.ok(&["get-settings"]), "{\"poll_minutes\":30}\n");
+    let read: serde_json::Value = serde_json::from_str(&rotom.ok(&["get-settings"])).unwrap();
+    assert_eq!(read["poll_minutes"], 30);
 }
 
 #[test]

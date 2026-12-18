@@ -1,11 +1,23 @@
 //! Rotom, a Prompting Time plugin: `rotom run` is the start command, and every other subcommand is
 //! one of the manifest's actions (`prompting-time-plugin.json`).
 
+mod actions;
+mod devin;
+mod http;
+mod log;
+mod mark;
+mod poll;
+mod rules;
 mod run;
+mod secrets;
+mod send;
 mod settings;
 mod signals;
+mod signin;
+mod slack;
 mod state;
 mod status;
+mod tasks;
 
 use std::fs;
 use std::process::ExitCode;
@@ -39,6 +51,21 @@ enum Command {
     GetSettings,
     /// Checks and saves the settings to change, given as one JSON object, then prints them all.
     SaveSettings { settings: String },
+    /// Checks the Slack session in the Keychain with Slack's auth.test and says who it belongs to.
+    SignIn,
+    /// Edits a task's Slack message after Prompting Time's confirmation: `--print` saves the
+    /// request and prints its fingerprint, `--expect <fingerprint>` sends it.
+    Send {
+        #[arg(long = "item", value_name = "TASK_ID")]
+        item: String,
+        #[command(flatten)]
+        confirm: send::ConfirmFlags,
+    },
+    /// Moves a task to Done as skipped; Slack is unchanged.
+    Skip {
+        #[arg(long = "item", value_name = "TASK_ID")]
+        item: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -52,6 +79,19 @@ fn main() -> ExitCode {
         Command::SaveSettings { settings } => {
             state::dir().and_then(|state| print_json(&settings::save(&state, &settings)?))
         }
+        Command::SignIn => signin::sign_in(),
+        Command::Send { item, confirm } => match send::send(&item, &confirm.mode()) {
+            Ok(()) => Ok(()),
+            Err(send::Error::Refused(reason)) => Err(reason),
+            Err(send::Error::Changed) => {
+                eprintln!(
+                    "rotom: the message changed after you confirmed; nothing was sent. Prompting \
+                     Time shows the new request."
+                );
+                return ExitCode::from(prompting_time_plugin::confirm::CHANGED_EXIT as u8);
+            }
+        },
+        Command::Skip { item } => actions::skip(&item),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

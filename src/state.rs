@@ -17,6 +17,16 @@ pub const NEXT_POLL: &str = "next-poll";
 /// The last poll as JSON: `{"at": <RFC 3339>, "trigger": "schedule" | "round"}`.
 pub const LAST_POLL: &str = "last-poll";
 pub const SETTINGS: &str = "settings.toml";
+/// One JSON file per task, `tasks/<id>.json` (`tasks.rs`).
+pub const TASKS: &str = "tasks";
+/// The action log, one JSON line per action Rotom took (`log.rs`).
+pub const LOG: &str = "log.jsonl";
+/// Where the last successful Slack search began, RFC 3339 in UTC (`poll.rs`).
+pub const SLACK_CURSOR: &str = "slack-cursor";
+/// Present while Slack needs Matt to sign in again: JSON naming why (`signin.rs`).
+pub const SLACK_SIGN_IN: &str = "slack-sign-in";
+/// The requests confirm actions saved for Prompting Time to show, `requests/<action>-<id>.json`.
+pub const REQUESTS: &str = "requests";
 
 pub fn dir() -> crate::Result<PathBuf> {
     prompting_time_plugin::state_dir(NAME)

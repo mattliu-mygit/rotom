@@ -15,11 +15,41 @@ use crate::{Result, state};
 const SCHEMA: &str = include_str!("../schemas/settings.json");
 /// The first line of a settings file `save-settings` makes.
 const HEADER: &str = "# Rotom's settings. Prompting Time's Settings tab saves changes here and keeps your comments.\n";
-pub const DEFAULT_POLL_MINUTES: i64 = 10;
 
-/// The settings `rotom run` uses.
+/// The settings `rotom run` and the actions use.
+#[derive(Clone)]
 pub struct Settings {
     pub poll_minutes: i64,
+    /// The Slack workspace's address, without a trailing `/`, such as
+    /// `https://example.slack.com`.
+    pub workspace_url: String,
+    /// The Devin organization's ID, such as `org-abc123`; None until Matt sets it.
+    pub devin_org: Option<String>,
+}
+
+impl Default for Settings {
+    /// The schema's defaults.
+    fn default() -> Self {
+        from_values(&values(None))
+    }
+}
+
+/// `values` once the schema has accepted them.
+fn from_values(values: &Map<String, Value>) -> Settings {
+    let text = |key: &str| {
+        values[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("the schema makes {key} a string"))
+            .to_owned()
+    };
+    let devin_org = text("devin_org");
+    Settings {
+        poll_minutes: values["poll_minutes"]
+            .as_i64()
+            .expect("the schema makes poll_minutes an integer"),
+        workspace_url: text("workspace_url").trim_end_matches('/').to_owned(),
+        devin_org: (!devin_org.is_empty()).then_some(devin_org),
+    }
 }
 
 fn schema() -> &'static Value {
@@ -92,19 +122,18 @@ fn values(document: Option<&DocumentMut>) -> Map<String, Value> {
 
 /// The settings as one JSON object, for `get-settings`.
 pub fn read(state: &Path) -> Result<Value> {
+    checked_values(state).map(Value::Object)
+}
+
+fn checked_values(state: &Path) -> Result<Map<String, Value>> {
     let path = state.join(state::SETTINGS);
     let values = values(document(&path)?.as_ref());
     check(&values, &path.display().to_string())?;
-    Ok(Value::Object(values))
+    Ok(values)
 }
 
 pub fn load(state: &Path) -> Result<Settings> {
-    let values = read(state)?;
-    Ok(Settings {
-        poll_minutes: values["poll_minutes"]
-            .as_i64()
-            .expect("the schema makes poll_minutes an integer"),
-    })
+    checked_values(state).map(|values| from_values(&values))
 }
 
 /// Saves `changes_json`, the settings to change as one JSON object, such as `{"poll_minutes": 15}`,

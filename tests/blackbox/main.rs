@@ -2,6 +2,10 @@
 //! build into one test binary, so cargo runs them on its threads together.
 
 mod common;
+mod fake_devin;
+mod fake_http;
+mod fake_slack;
+mod link_swap;
 mod manifest;
 mod run;
 mod settings;

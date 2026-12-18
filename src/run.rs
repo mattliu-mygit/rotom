@@ -3,7 +3,7 @@
 //! `rotom run` holds `<state>/run.lock` and polls once when it starts, then `poll_minutes` after
 //! each poll, and at once when `round` writes `poll-now`. While `paused` exists it skips the
 //! scheduled polls but not `round`'s. It writes when the next poll is due to `next-poll`, for
-//! `status`.
+//! `status`. Each poll reads Slack for chores (`poll.rs`).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -13,7 +13,8 @@ use jiff::Timestamp;
 use prompting_time_plugin::{progress, run_lock};
 use serde_json::json;
 
-use crate::{Result, settings, signals, state};
+use crate::settings::{self, Settings};
+use crate::{Result, signals, state};
 
 /// How often the loop looks at the clock, the stop flag, and `poll-now`. It compares wall-clock
 /// times, so a poll that came due while the Mac slept starts within a tick of waking.
@@ -43,7 +44,7 @@ pub fn run() -> Result<()> {
         }
     };
     println!("{} running, state in {}", Timestamp::now(), state.display());
-    let mut minutes = settings::DEFAULT_POLL_MINUTES;
+    let mut settings = settings::Settings::default();
     let mut settings_error: Option<String> = None;
     // When the last poll ended, or a paused one was skipped, in seconds; None polls at once.
     let mut last: Option<i64> = None;
@@ -52,26 +53,30 @@ pub fn run() -> Result<()> {
         // Read on every tick, a small file, so a saved poll_minutes applies at once. Bad settings
         // keep the last good value, logged once.
         match settings::load(&state) {
-            Ok(settings) => {
-                minutes = settings.poll_minutes;
+            Ok(loaded) => {
+                settings = loaded;
                 settings_error = None;
             }
             Err(error) => {
                 if settings_error.as_ref() != Some(&error) {
-                    eprintln!("{} {error}; polling every {minutes} min", Timestamp::now());
+                    eprintln!(
+                        "{} {error}; keeping the last good settings",
+                        Timestamp::now()
+                    );
                 }
                 settings_error = Some(error);
             }
         }
+        let minutes = settings.poll_minutes;
         let now = Timestamp::now().as_second();
         if fs::remove_file(state.join(state::POLL_NOW)).is_ok() {
-            poll(&state, "round");
+            poll(&state, &settings, "round");
             last = Some(Timestamp::now().as_second());
         } else if last.is_none_or(|last| now >= last + minutes * 60) {
             if state.join(state::PAUSED).exists() {
                 println!("{} skipped a poll: Rotom is paused", Timestamp::now());
             } else {
-                poll(&state, "schedule");
+                poll(&state, &settings, "schedule");
             }
             last = Some(Timestamp::now().as_second());
         }
@@ -91,16 +96,24 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// One poll of Rotom's sources, which reads none yet: it records that it ran, in `last-poll` and
-/// the log. Reading Slack and finding chores goes here. A failed poll is logged and the schedule
-/// goes on.
-fn poll(state: &Path, trigger: &str) {
+/// One poll (`poll.rs`), recorded in `last-poll`: `{"at", "trigger", "added"}`, or `"error"` in
+/// place of `added`. A failed poll is logged and the schedule goes on.
+fn poll(state: &Path, settings: &Settings, trigger: &str) {
     let at = Timestamp::now();
+    let mut record = json!({"at": at.to_string(), "trigger": trigger});
+    match crate::poll::poll(state, settings) {
+        Ok(added) => {
+            println!("{at} polled ({trigger}): {added} new tasks");
+            record["added"] = added.into();
+        }
+        Err(error) => {
+            eprintln!("{at} poll ({trigger}) failed: {error}");
+            record["error"] = error.into();
+        }
+    }
     let path = state.join(state::LAST_POLL);
-    let record = json!({"at": at.to_string(), "trigger": trigger});
-    match state::write_atomic(&path, &format!("{record}\n")) {
-        Ok(()) => println!("{at} polled ({trigger})"),
-        Err(error) => eprintln!("{at} can't write {}: {error}", path.display()),
+    if let Err(error) = state::write_atomic(&path, &format!("{record}\n")) {
+        eprintln!("{at} can't write {}: {error}", path.display());
     }
 }
 

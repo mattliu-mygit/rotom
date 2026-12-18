@@ -11,6 +11,20 @@
       "minimum": 5,
       "maximum": 60,
       "default": 10
+    },
+    "workspace_url": {
+      "title": "Slack workspace",
+      "description": "The address of the Slack workspace your Slack session in the Keychain belongs to, such as https://example.slack.com.",
+      "type": "string",
+      "pattern": "^https://[a-z0-9-]+(\\.enterprise)?\\.slack\\.com/?$",
+      "default": "https://example.slack.com"
+    },
+    "devin_org": {
+      "title": "Devin organization",
+      "description": "The ID of the Devin organization your Devin API token belongs to, such as org-abc123, which Rotom asks for the pull request a Devin session opened. Empty until you set it; the token goes in the Keychain with `security add-generic-password -U -s rotom -a devin-token -w`.",
+      "type": "string",
+      "pattern": "^(org-[A-Za-z0-9_-]+)?$",
+      "default": ""
     }
   }
 }

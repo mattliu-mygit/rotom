@@ -1,5 +1,7 @@
 //! A throwaway Rotom: a temporary folder for `XDG_STATE_HOME` and `HOME`, so no test reads or
-//! writes the real state folder, and `rotom run` copies that tests start and stop.
+//! writes the real state folder, and `rotom run` copies that tests start and stop. Its secrets come
+//! from `<root>/secrets.json` (`ROTOM_TEST_SECRETS`), never the Keychain, and its Slack and Devin
+//! APIs are fakes on 127.0.0.1, or a closed port when a test sets none.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,7 +16,12 @@ pub struct Rotom {
     pub root: PathBuf,
     /// `<root>/rotom`, the state folder.
     pub state: PathBuf,
+    slack_url: String,
+    devin_url: String,
 }
+
+/// A port nothing listens on, so a call that reaches it fails at once.
+const NOWHERE: &str = "http://127.0.0.1:9";
 
 impl Rotom {
     pub fn new() -> Rotom {
@@ -24,7 +31,29 @@ impl Rotom {
             _folder: folder,
             state: root.join("rotom"),
             root,
+            slack_url: NOWHERE.into(),
+            devin_url: NOWHERE.into(),
         }
+    }
+
+    /// This Rotom with its Slack and Devin APIs at `slack_url` and `devin_url`.
+    pub fn with_apis(mut self, slack_url: &str, devin_url: &str) -> Rotom {
+        self.slack_url = slack_url.into();
+        self.devin_url = devin_url.into();
+        self
+    }
+
+    /// Writes the secrets the Keychain would hold, such as `{"slack-token": "xoxc-…"}`.
+    pub fn secrets(&self, secrets: Value) {
+        fs::write(self.root.join("secrets.json"), secrets.to_string()).unwrap();
+    }
+
+    /// Starts `rotom run`, waits for its first poll to end, stops it, and returns `last-poll`.
+    pub fn poll_once(&self) -> Value {
+        let _ = fs::remove_file(self.state.join("last-poll"));
+        let _running = self.start();
+        wait_for("a poll", || self.last_poll().is_some());
+        self.last_poll().unwrap()
     }
 
     /// `program` with `args` in this Rotom's environment.
@@ -35,6 +64,9 @@ impl Rotom {
             .env("XDG_STATE_HOME", &self.root)
             .env("HOME", self.root.join("home"))
             .env_remove("PROMPTING_TIME_PROGRESS")
+            .env("ROTOM_TEST_SECRETS", self.root.join("secrets.json"))
+            .env("ROTOM_TEST_SLACK_URL", &self.slack_url)
+            .env("ROTOM_TEST_DEVIN_URL", &self.devin_url)
             .stdin(Stdio::null());
         command
     }

@@ -1,0 +1,195 @@
+//! The link swap rule: find the Devin session links in a Slack message's text, and build the text
+//! with each one replaced by the GitHub pull request its session opened.
+//!
+//! Slack's API gives links as `<https://app.devin.ai/sessions/abc>` or
+//! `<https://app.devin.ai/sessions/abc|label>`; the rule replaces that whole token with `<pr>`, so a
+//! label that described the session doesn't stay on the pull request. A bare URL, which the API
+//! rarely returns, is replaced by the pull request's URL.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use crate::mark;
+
+/// What comes before a session's ID in its link.
+const SESSION_PATH: &str = "app.devin.ai/sessions/";
+
+/// One Devin session link in a message.
+#[derive(Debug, PartialEq)]
+pub struct Link {
+    /// The link as written, such as `https://app.devin.ai/sessions/abc?tab=pr`.
+    pub url: String,
+    /// The session's ID, without Devin's `devin-` prefix, such as `abc`.
+    pub session: String,
+    /// The bytes of the text the swap replaces: the link, with its `<…>` around it if it has one.
+    span: Range<usize>,
+}
+
+/// The Devin session links in `text`, in order; none when Rotom already edited it.
+pub fn links(text: &str) -> Vec<Link> {
+    if mark::has_mark(text) {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find(SESSION_PATH).map(|at| from + at) {
+        let after_path = at + SESSION_PATH.len();
+        let id_end = after_path
+            + text[after_path..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                .unwrap_or(text.len() - after_path);
+        from = id_end.max(after_path + 1).min(text.len());
+        let session = text[after_path..id_end].trim_start_matches("devin-");
+        if session.is_empty() {
+            continue;
+        }
+        let start = ["https://", "http://"]
+            .into_iter()
+            .find(|scheme| text[..at].ends_with(scheme))
+            .map_or(at, |scheme| at - scheme.len());
+        // The rest of the URL, such as `/`, `?tab=pr`, or `#top`, up to whitespace or Slack's `|`
+        // and `>`.
+        let end = id_end
+            + text[id_end..]
+                .find(|c: char| c.is_whitespace() || c == '|' || c == '>')
+                .unwrap_or(text.len() - id_end);
+        let closing = text[end..].find('>').map(|offset| end + offset + 1);
+        let span = match closing {
+            Some(closing) if text[..start].ends_with('<') && !text[end..closing].contains('<') => {
+                start - 1..closing
+            }
+            _ => start..end,
+        };
+        from = from.max(span.end);
+        found.push(Link {
+            url: text[start..end].to_owned(),
+            session: session.to_owned(),
+            span,
+        });
+    }
+    found
+}
+
+/// `text` with each link whose session `prs` maps to a pull request's URL replaced by that URL,
+/// and the Rotom AI edit mark as its last line. None when no link was replaced, such as when Rotom
+/// already edited the message or no session has a pull request.
+pub fn swap(text: &str, prs: &BTreeMap<String, String>) -> Option<String> {
+    let mut swapped = String::with_capacity(text.len());
+    let mut copied = 0;
+    for link in links(text) {
+        let Some(pr) = prs.get(&link.session) else {
+            continue;
+        };
+        swapped.push_str(&text[copied..link.span.start]);
+        if text[link.span.clone()].starts_with('<') {
+            swapped.push_str(&format!("<{pr}>"));
+        } else {
+            swapped.push_str(pr);
+        }
+        copied = link.span.end;
+    }
+    if copied == 0 {
+        return None;
+    }
+    swapped.push_str(&text[copied..]);
+    Some(mark::append(&swapped, mark::EDITED))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PR_7: &str = "https://github.com/example-org/widgets/pull/7";
+    const PR_8: &str = "https://github.com/example-org/widgets/pull/8";
+
+    fn prs(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(session, pr)| (session.to_string(), pr.to_string()))
+            .collect()
+    }
+
+    fn sessions(text: &str) -> Vec<String> {
+        links(text).into_iter().map(|link| link.session).collect()
+    }
+
+    #[test]
+    fn several_links_are_each_swapped_and_the_mark_is_added() {
+        let text = "Fixed in <https://app.devin.ai/sessions/aaa1> and \
+                    <https://app.devin.ai/sessions/bbb2|the follow-up>, see both";
+        assert_eq!(sessions(text), ["aaa1", "bbb2"]);
+        assert_eq!(
+            swap(text, &prs(&[("aaa1", PR_7), ("bbb2", PR_8)])).unwrap(),
+            format!("Fixed in <{PR_7}> and <{PR_8}>, see both\n_edited by Rotom AI_")
+        );
+    }
+
+    #[test]
+    fn a_trailing_slash_query_or_fragment_belongs_to_the_link() {
+        for url in [
+            "https://app.devin.ai/sessions/aaa1/",
+            "https://app.devin.ai/sessions/aaa1?tab=pr",
+            "https://app.devin.ai/sessions/devin-aaa1#top",
+        ] {
+            let text = format!("PR: <{url}>");
+            let found = links(&text);
+            assert_eq!(found.len(), 1, "{url}");
+            assert_eq!(found[0].url, url);
+            assert_eq!(found[0].session, "aaa1");
+            assert_eq!(
+                swap(&text, &prs(&[("aaa1", PR_7)])).unwrap(),
+                format!("PR: <{PR_7}>\n_edited by Rotom AI_"),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_link_is_replaced_by_the_pull_requests_url() {
+        let text = "see https://app.devin.ai/sessions/aaa1 now";
+        assert_eq!(
+            swap(text, &prs(&[("aaa1", PR_7)])).unwrap(),
+            format!("see {PR_7} now\n_edited by Rotom AI_")
+        );
+    }
+
+    #[test]
+    fn the_same_session_twice_is_swapped_twice() {
+        let text = "<https://app.devin.ai/sessions/aaa1> <https://app.devin.ai/sessions/aaa1/>";
+        assert_eq!(sessions(text), ["aaa1", "aaa1"]);
+        assert_eq!(
+            swap(text, &prs(&[("aaa1", PR_7)])).unwrap(),
+            format!("<{PR_7}> <{PR_7}>\n_edited by Rotom AI_")
+        );
+    }
+
+    #[test]
+    fn a_session_with_no_pull_request_keeps_its_link() {
+        let text = "<https://app.devin.ai/sessions/aaa1> <https://app.devin.ai/sessions/bbb2>";
+        assert_eq!(
+            swap(text, &prs(&[("bbb2", PR_8)])).unwrap(),
+            format!("<https://app.devin.ai/sessions/aaa1> <{PR_8}>\n_edited by Rotom AI_")
+        );
+        assert_eq!(swap(text, &prs(&[])), None);
+    }
+
+    #[test]
+    fn text_already_swapped_has_nothing_to_swap() {
+        let swapped = swap(
+            "<https://app.devin.ai/sessions/aaa1>",
+            &prs(&[("aaa1", PR_7)]),
+        )
+        .unwrap();
+        assert!(links(&swapped).is_empty());
+        assert_eq!(swap(&swapped, &prs(&[("aaa1", PR_7)])), None);
+        // A link Rotom left, since its session had no pull request, stays once marked.
+        let partly = "<https://app.devin.ai/sessions/aaa1>\n_edited by Rotom AI_";
+        assert!(links(partly).is_empty());
+    }
+
+    #[test]
+    fn text_with_no_session_link_has_none() {
+        assert!(links("see https://app.devin.ai/settings and app.devin.ai/sessions/").is_empty());
+        assert!(links("").is_empty());
+    }
+}
