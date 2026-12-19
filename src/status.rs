@@ -246,16 +246,7 @@ fn ping_item(task: &Task) -> Item {
     };
     let repliable = task.reason != Some(Reason::Reaction);
     // A draft whose process was killed shows as it was before, with Reply or Redraft again.
-    let state = match task.state {
-        State::Drafting if crate::draft::stale(task) => {
-            if task.draft.is_some() {
-                State::Ready
-            } else {
-                State::Open
-            }
-        }
-        state => state,
-    };
+    let state = crate::draft::acting_state(task);
     let (group, dot, title, actions) = match state {
         State::Open | State::Failed if repliable && suggests_reply(task) => (
             "suggested",

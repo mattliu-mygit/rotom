@@ -625,3 +625,42 @@ fn a_draft_in_a_long_thread_reads_its_parent_and_newest_replies() {
     assert!(draft.stdin.contains("msg-250") && draft.stdin.contains("msg-203"));
     assert!(!draft.stdin.contains("msg-202") && !draft.stdin.contains("msg-001"));
 }
+
+#[test]
+fn a_ping_left_redrafting_by_a_killed_process_can_be_edited_and_sent_as_ready() {
+    let World { rotom, slack, .. } = world();
+    let ask = slack.post_as(OTHER, &TEAM, 2, "<@U0000000001> can you look?");
+    slack.ping("at_user", &ask);
+    rotom.poll_once();
+    let id = ping_id(&ask);
+    rotom.answer_draft("On it.");
+    rotom.ok(&["reply", "--item", &id]);
+    // A Redraft killed mid-way leaves it drafting, with its old draft, for over 15 minutes.
+    let file = rotom.state.join(format!("tasks/{id}.json"));
+    let mut stuck = task(&rotom, &id);
+    stuck["state"] = "drafting".into();
+    stuck["updated_at"] = "2026-01-01T00:00:00Z".into();
+    fs::write(&file, stuck.to_string()).unwrap();
+    let ready = row(&rotom, &id);
+    assert_eq!(ready["group"], "ready", "{ready}");
+    assert!(
+        ready["actions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("send"))
+    );
+
+    // Send takes it as the row shows it.
+    let (request, _) = print(&rotom, &id);
+    assert_eq!(request["text"], "On it.\n_sent by Rotom AI_", "{request}");
+
+    rotom.ok(&["edit-draft", "--item", &id, "On it, looking now."]);
+    assert_eq!(task(&rotom, &id)["state"], "ready");
+    let (_, fingerprint) = print(&rotom, &id);
+    rotom.ok(&["send", "--item", &id, "--expect", &fingerprint]);
+    let thread = slack.messages_in(&TEAM, Some(&ask));
+    assert_eq!(
+        thread.last().unwrap().1,
+        "On it, looking now.\n_sent by Rotom AI_"
+    );
+}

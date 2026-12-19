@@ -64,7 +64,7 @@ impl From<slack::Error> for Error {
 pub fn send(id: &str, mode: &Mode) -> Result<(), Error> {
     let state = state::dir()?;
     let mut task = tasks::read(&state, id)?;
-    if task.state != State::Ready {
+    if crate::draft::acting_state(&task) != State::Ready {
         return Err(Error::Refused(format!(
             "task {id} is {}, not ready to send",
             task.state.name()

@@ -111,7 +111,7 @@ pub fn draft(id: &str, redraft: bool, note: Option<&str>) -> Result<()> {
 pub fn edit(id: &str, text: &str) -> Result<()> {
     let state = state::dir()?;
     let mut task = tasks::read(&state, id)?;
-    if task.kind != Kind::Ping || task.state != State::Ready || task.draft.is_none() {
+    if task.kind != Kind::Ping || acting_state(&task) != State::Ready || task.draft.is_none() {
         return Err(format!(
             "task {id} has no draft to edit; it is {}",
             task.state.name()
@@ -126,6 +126,8 @@ pub fn edit(id: &str, text: &str) -> Result<()> {
         return Ok(());
     }
     task.draft = Some(text.to_owned());
+    // An edit of a stale draft takes it as ready, so the fresh time doesn't make it drafting.
+    task.state = State::Ready;
     task.updated_at = Timestamp::now().to_string();
     tasks::write(&state, &task)?;
     log::append(
@@ -144,6 +146,16 @@ pub fn stale(task: &Task) -> bool {
             .updated_at
             .parse::<Timestamp>()
             .is_ok_and(|at| Timestamp::now().duration_since(at) > STALE)
+}
+
+/// The state `task` acts as everywhere: a stale draft, `stale`, as it was before drafting began,
+/// Ready with the draft it has, else Open.
+pub fn acting_state(task: &Task) -> State {
+    match task.state {
+        State::Drafting if stale(task) && task.draft.is_some() => State::Ready,
+        State::Drafting if stale(task) => State::Open,
+        state => state,
+    }
 }
 
 /// Refuses a task Reply or Redraft can't draft for.
