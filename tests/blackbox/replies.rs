@@ -730,3 +730,30 @@ fn the_poll_takes_a_stopped_draft_as_the_open_ping_its_row_shows() {
     assert_eq!(moved["state"], "open");
     assert_ne!(moved["ts"], before);
 }
+
+#[test]
+fn a_stopped_draft_sorts_among_the_pings_by_when_it_changed() {
+    let World { rotom, slack, .. } = world();
+    let old = slack.post_as(OTHER, &TEAM, 120, "<@U0000000001> an old question?");
+    slack.ping("at_user", &old);
+    rotom.poll_once();
+    let old = ping_id(&old);
+    let mut stuck = task(&rotom, &old);
+    stuck["state"] = "drafting".into();
+    stuck["updated_at"] = "2026-01-01T00:00:00Z".into();
+    fs::write(
+        rotom.state.join(format!("tasks/{old}.json")),
+        stuck.to_string(),
+    )
+    .unwrap();
+    let new = slack.post_as(OTHER, &TEAM, 1, "<@U0000000001> a new question?");
+    slack.ping("at_user", &new);
+    rotom.poll_once();
+    let ids: Vec<String> = rotom.checked_status()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids, [ping_id(&new), old]);
+}

@@ -132,7 +132,8 @@ fn request_item(state: &Path) -> Option<Item> {
 fn items(state: &Path) -> Vec<Item> {
     let mut tasks = tasks::all(state);
     tasks.sort_by(|a, b| {
-        let tier = |task: &Task| match task.state {
+        // As each row shows it: a stopped draft is ready or open again.
+        let tier = |task: &Task| match crate::draft::acting_state(task) {
             State::Ready | State::Failed | State::Drafting => 0,
             State::Open if suggests_reply(task) => 0,
             State::Open => 1,
