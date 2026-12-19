@@ -22,6 +22,13 @@ const isRowAction = (action: string): action is RowAction => Object.hasOwn(LABEL
  * confirmation. */
 export function RowActions(props: { task: TaskView; store: PageStore; omit?: readonly RowAction[] }) {
   const actions = () => props.task.row.actions.filter(isRowAction).filter((action) => !props.omit?.includes(action));
+  // Send and Redraft save an edit left unsaved on the task page first, as its own buttons do.
+  const run = (action: RowAction) => {
+    const { id, draft } = props.task;
+    if (action === "send") return props.store.sendDraft(id, draft);
+    if (action === "redraft") return props.store.redraft(id, draft);
+    return props.store.act(action, id);
+  };
   const outcome = () => props.store.state.outcomes[props.task.id];
   const running = () => outcome()?.state === "running";
   const words = () => {
@@ -37,7 +44,7 @@ export function RowActions(props: { task: TaskView; store: PageStore; omit?: rea
         <div class="r-buttons">
           <For each={actions()}>
             {(action) => (
-              <Button variant={action === "send" || (action === "reply" && props.task.row.group === "suggested") ? "primary" : "plain"} disabled={running()} onClick={() => void props.store.act(action, props.task.id)}>
+              <Button variant={action === "send" || (action === "reply" && props.task.row.group === "suggested") ? "primary" : "plain"} disabled={running()} onClick={() => void run(action)}>
                 {LABELS[action]}
               </Button>
             )}

@@ -247,7 +247,8 @@ export function createPageStore(link: HostLink) {
       if (await saveDraft(id, saved)) await act("send", id);
     },
     /** Saves an unsaved edit, so the agent redrafts from it, then drafts task id's reply again,
-     * following the note typed for it. A cleared box asks for a fresh draft, so it isn't saved. */
+     * following the note typed for it. A cleared box isn't saved, since Rotom refuses a blank draft; the
+     * agent then redrafts from the saved draft. */
     redraft: async (id: string, saved: string | null) => {
       if (typed.edits[id]?.trim() !== "" && !(await saveDraft(id, saved))) return;
       const note = (typed.notes[id] ?? "").trim();
