@@ -1,6 +1,7 @@
 //! One run of the agent CLI the settings name (`ai`), through eevee's `run_once`: the judge at
-//! level none, with no tools (`judge.rs`), and a draft at read_only, with reading tools alone
-//! (`draft.rs`). Both read Slack text, which anyone in Slack can write, so neither may do more:
+//! level none, with no tools (`judge.rs`), and a draft at level none too (`draft.rs`), whose
+//! prompt holds all it needs: reading tools would reach only files outside its empty folder, such
+//! as a login a Slack message asks it to paste. Both read Slack text, which anyone in Slack can write, so neither may do more:
 //! each runs on this Mac with the CLI's stored login, in an empty folder of its own that is removed
 //! when the run ends, with no network for its commands, no web tools, and none of the user's
 //! settings that eevee can keep out. Rotom's secrets never reach it: eevee passes the CLI only the

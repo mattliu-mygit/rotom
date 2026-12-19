@@ -52,7 +52,7 @@
     },
     "draft_model": {
       "title": "Model for drafting replies",
-      "description": "The model that drafts a reply when you choose Reply, with read-only tools. Model names are the AI's own, as above. Empty runs the AI's own default model.",
+      "description": "The model that drafts a reply when you choose Reply, with no tools. Model names are the AI's own, as above. Empty runs the AI's own default model.",
       "type": "string",
       "pattern": "^([^-\\s]\\S*)?$",
       "default": ""

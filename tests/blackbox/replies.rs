@@ -253,10 +253,11 @@ fn reply_drafts_with_the_devin_pr_and_an_edited_draft_is_sent_with_the_mark() {
     let runs = rotom.agent_runs();
     let draft = runs.last().unwrap();
     assert_eq!(draft.kind, "draft");
-    // Read-only: reading tools, and anything else refused without asking.
-    assert_eq!(draft.flag("--tools"), Some("Read,Grep,Glob"));
-    assert_eq!(draft.flag("--permission-mode"), Some("dontAsk"));
+    // Level none, as the judge: no tools, no MCP servers, no skills. The conversation and the
+    // facts are in its prompt.
+    assert_eq!(draft.flag("--tools"), Some(""));
     assert!(draft.argv.contains(&"--strict-mcp-config".to_owned()));
+    assert!(draft.argv.contains(&"--disable-slash-commands".to_owned()));
     assert!(
         draft.stdin.starts_with("<conversation>\n"),
         "{}",

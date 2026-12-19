@@ -1,5 +1,5 @@
 //! `reply --item <id>` and `redraft --item <id> [--note <text>]`: drafts a reply to a ping with
-//! one run of the agent CLI the settings name, at level read_only (`agent.rs`), and saves it in
+//! one run of the agent CLI the settings name, at level none, with no tools (`agent.rs`), and saves it in
 //! the task, which moves from Working to Ready to send. Nothing is sent: Matt edits the draft on
 //! Rotom's page (`edit-draft`) and sends it with `send`, through Prompting Time's confirmation.
 //!
@@ -250,7 +250,7 @@ fn drafted(
     let run = Run {
         ai: settings.ai,
         model: settings.draft_model.as_deref(),
-        level: Level::ReadOnly,
+        level: Level::None,
         instructions: &instructions,
         timeout: TIMEOUT,
     };
