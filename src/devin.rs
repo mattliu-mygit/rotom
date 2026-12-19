@@ -1,6 +1,7 @@
 //! The GitHub pull request a Devin session opened, from three sources in turn (`Lookup`):
 //!
-//! 1. Devin's v3 API, when the Keychain holds a token:
+//! 1. Devin's v3 API, when the Keychain holds a token, at the address `devin_url` names
+//!    (`devin_host::api_of`):
 //!    `GET /v3/organizations/{org}/sessions/devin-<id>` returns `pull_requests: [{pr_url}]`. The
 //!    token must have created the session, hold `session.view` on it, or have `ViewOrgSessions`.
 //! 2. GitHub's search through Matt's `gh` login: `gh search prs <id>`, keeping only the pull
@@ -31,7 +32,6 @@ use crate::cua_steps::{Browser, Page};
 use crate::settings::Settings;
 use crate::{child, devin_host, http, secrets, signals, state};
 
-const API: &str = "https://api.devin.ai";
 /// How many of GitHub's search results Rotom reads; Devin's own pull requests for a session come
 /// first, since their descriptions hold its ID.
 const GH_LIMIT: &str = "30";
@@ -308,7 +308,10 @@ impl Devin {
             );
         };
         Ok(Some(Devin {
-            base: http::base_url(API, "ROTOM_TEST_DEVIN_URL"),
+            base: http::base_url(
+                &devin_host::api_of(&settings.devin_url),
+                "ROTOM_TEST_DEVIN_URL",
+            ),
             org,
             token,
             agent: http::agent(),

@@ -39,9 +39,28 @@ pub fn of_origin(url: &str) -> Option<&str> {
     is_devin(host).then_some(host)
 }
 
+/// The address of Devin's API for the web app at `devin_url`: `https://api.devin.ai` for
+/// app.devin.ai, and a dedicated deployment's own `https://api.<name>.devinenterprise.com`, as
+/// Devin's enterprise quick start says to use in place of api.devin.ai.
+pub fn api_of(devin_url: &str) -> String {
+    match of_origin(devin_url) {
+        Some(host) if host != APP => format!("https://api.{host}"),
+        _ => "https://api.devin.ai".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dedicated_deployment_has_its_own_api_address() {
+        assert_eq!(api_of("https://app.devin.ai"), "https://api.devin.ai");
+        assert_eq!(
+            api_of("https://example.devinenterprise.com/"),
+            "https://api.example.devinenterprise.com"
+        );
+    }
 
     #[test]
     fn devins_hosts_are_app_devin_ai_and_one_label_on_devinenterprise_com() {
