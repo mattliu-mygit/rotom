@@ -33,8 +33,8 @@ export const readySwap = taskView({
   channel: "C2",
   channel_label: "a DM",
   links: [
-    { url: "https://app.devin.ai/sessions/abc", session: "abc", pr: "https://github.com/o/r/pull/7" },
-    { url: "https://app.devin.ai/sessions/def", session: "def", pr: null },
+    { url: "https://app.devin.ai/sessions/abc", session: "abc", prs: ["https://github.com/o/r/pull/7"] },
+    { url: "https://app.devin.ai/sessions/def", session: "def", prs: [] },
   ],
   row: { group: "ready", title: "Swap 2 Devin links in your message in a DM (1:40 PM)", detail: "https://app.devin.ai/sessions/abc → https://github.com/o/r/pull/7", dot: "attention", actions: ["send", "skip"] },
 });

@@ -370,30 +370,39 @@ fn with_no_devin_token_and_nothing_found_a_failed_row_waits_until_the_token_find
 }
 
 #[test]
-fn a_session_with_no_pull_request_or_several_fails_with_why() {
+fn a_session_with_no_pull_request_fails_and_one_with_a_stack_is_ready_with_all_of_it() {
     let World {
         rotom,
         slack,
         devin,
     } = world();
     devin.session("aaa111", &[]);
-    devin.session("bbb222", &[PR_7, PR_8]);
+    devin.session("bbb222", &[PR_8, PR_7]);
     slack.post(&TEAM, 2, "<https://app.devin.ai/sessions/aaa111>");
     slack.post(&TEAM, 1, "<https://app.devin.ai/sessions/bbb222>");
     assert_eq!(rotom.poll_once()["added"], 2);
-    let details: Vec<String> = items(&rotom)
+    let rows: Vec<(String, String)> = items(&rotom)
         .iter()
-        .map(|row| row["detail"].as_str().unwrap().to_owned())
+        .map(|row| {
+            (
+                row["group"].as_str().unwrap().to_owned(),
+                row["detail"].as_str().unwrap().to_owned(),
+            )
+        })
         .collect();
-    assert_eq!(
-        details,
-        [
-            format!(
-                "session bbb222 opened 2 pull requests ({PR_7}, {PR_8}); Rotom can't tell which \
-                 one the link stands for"
-            ),
-            "session aaa111 has no pull request yet".to_owned(),
-        ]
+    assert!(
+        rows.contains(&(
+            "failed".to_owned(),
+            "session aaa111 has no pull request yet".to_owned()
+        )),
+        "{rows:?}"
+    );
+    assert!(
+        rows.contains(&(
+            "ready".to_owned(),
+            format!("https://app.devin.ai/sessions/bbb222 → {PR_7}, {PR_8}")
+        )),
+        "{rows:?}"
     );
 }
 

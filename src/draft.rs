@@ -267,9 +267,13 @@ fn facts(state: &Path, settings: &Settings, texts: &[&str]) -> Vec<String> {
     let mut lookup = Lookup::new(state, settings);
     sessions
         .into_iter()
-        .map(|(session, url)| match lookup.pr_for(&session) {
-            Ok(Some(pr)) => format!("The Devin session {url} opened the pull request {pr}."),
-            Ok(None) => format!("The Devin session {url} has opened no pull request yet."),
+        .map(|(session, url)| match lookup.prs_for(&session).as_deref() {
+            Ok([]) => format!("The Devin session {url} has opened no pull request yet."),
+            Ok([pr]) => format!("The Devin session {url} opened the pull request {pr}."),
+            Ok(prs) => format!(
+                "The Devin session {url} opened the pull requests {}, oldest first.",
+                prs.join(", ")
+            ),
             Err(why) => format!("Rotom couldn't look up the Devin session {url}: {why}"),
         })
         .collect()

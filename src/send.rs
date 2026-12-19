@@ -114,10 +114,11 @@ fn new_text(state: &Path, slack: &Slack, task: &Task) -> Result<String, Error> {
                 task.channel_label, task.permalink
             )
         })?;
-    let prs: BTreeMap<String, String> = task
+    let prs: BTreeMap<String, Vec<String>> = task
         .links
         .iter()
-        .filter_map(|link| Some((link.session.clone(), link.pr.clone()?)))
+        .filter(|link| !link.prs.is_empty())
+        .map(|link| (link.session.clone(), link.prs.clone()))
         .collect();
     Ok(rules::swap(&current, &prs).ok_or_else(|| {
         format!(

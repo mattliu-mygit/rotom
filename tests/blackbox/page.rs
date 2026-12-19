@@ -30,8 +30,8 @@ fn link_swap(id: &str) -> Value {
         "id": id, "kind": "link_swap", "state": "ready", "channel": "C2", "channel_label": "a DM",
         "ts": "1700000100.000200", "permalink": "https://example.slack.com/archives/C2/p1700000100000200",
         "links": [
-            {"url": "https://app.devin.ai/sessions/abc", "session": "abc", "pr": "https://github.com/o/r/pull/7"},
-            {"url": "https://app.devin.ai/sessions/def", "session": "def", "pr": null},
+            {"url": "https://app.devin.ai/sessions/abc", "session": "abc", "prs": ["https://github.com/o/r/pull/7"]},
+            {"url": "https://app.devin.ai/sessions/def", "session": "def", "prs": []},
         ],
         "created_at": "2026-12-18T10:00:00Z", "updated_at": "2026-12-18T10:00:00Z",
     })
@@ -111,8 +111,11 @@ fn task_gives_one_task_with_its_history_oldest_first() {
     let task = &answer["task"];
     assert_eq!(task["state"], "skipped");
     assert_eq!(task["row"]["group"], "done");
-    assert_eq!(task["links"][0]["pr"], "https://github.com/o/r/pull/7");
-    assert_eq!(task["links"][1]["pr"], Value::Null);
+    assert_eq!(
+        task["links"][0]["prs"],
+        json!(["https://github.com/o/r/pull/7"])
+    );
+    assert_eq!(task["links"][1]["prs"], json!([]));
     let history = answer["history"].as_array().unwrap();
     let actions: Vec<_> = history.iter().map(|entry| &entry["action"]).collect();
     assert_eq!(actions, ["send", "skip"]);

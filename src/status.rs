@@ -194,9 +194,9 @@ fn link_swap_item(task: &Task) -> Item {
         _ => task
             .links
             .iter()
-            .map(|link| match &link.pr {
-                Some(pr) => format!("{} → {pr}", link.url),
-                None => link.url.clone(),
+            .map(|link| match &link.prs[..] {
+                [] => link.url.clone(),
+                prs => format!("{} → {}", link.url, prs.join(", ")),
             })
             .collect::<Vec<_>>()
             .join("\n"),

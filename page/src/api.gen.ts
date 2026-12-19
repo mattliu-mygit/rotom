@@ -64,7 +64,7 @@ at: string,
  */
 action: string, task: string | null, ok: boolean, error: string | null, };
 
-export type DevinLink = { url: string, session: string, pr: string | null, };
+export type DevinLink = { url: string, session: string, prs: Array<string>, };
 
 export type TaskKind = "link_swap" | "ping";
 

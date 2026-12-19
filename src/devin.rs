@@ -11,8 +11,8 @@
 //!    state folder keeps each session's last read and what it found, which later lookups within
 //!    the hour reuse.
 //!
-//! The first source that names pull requests decides. A session that opened several refuses,
-//! since Rotom can't tell which one the link stands for.
+//! The first source that names pull requests decides. A session that opened several, such as a
+//! stack, stands for all of them, oldest first.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -54,7 +54,7 @@ pub struct Lookup<'a> {
     api: crate::Result<Option<Devin>>,
     /// Rotom's Chrome once a lookup needed it, or why it couldn't start.
     browser: Option<Result<Browser, String>>,
-    answers: BTreeMap<String, crate::Result<Option<String>>>,
+    answers: BTreeMap<String, crate::Result<Vec<String>>>,
 }
 
 impl<'a> Lookup<'a> {
@@ -67,9 +67,9 @@ impl<'a> Lookup<'a> {
         }
     }
 
-    /// The URL of the pull request `session` opened, None when no source found one, or why Rotom
-    /// couldn't tell: several pull requests, or what each source that failed said.
-    pub fn pr_for(&mut self, session: &str) -> crate::Result<Option<String>> {
+    /// The URLs of the pull requests `session` opened, oldest first; none when no source found
+    /// one, or what each source that failed said.
+    pub fn prs_for(&mut self, session: &str) -> crate::Result<Vec<String>> {
         if let Some(answer) = self.answers.get(session) {
             return answer.clone();
         }
@@ -78,25 +78,25 @@ impl<'a> Lookup<'a> {
         answer
     }
 
-    fn find(&mut self, session: &str) -> crate::Result<Option<String>> {
+    fn find(&mut self, session: &str) -> crate::Result<Vec<String>> {
         let mut failures = Vec::new();
         let api = match &self.api {
             Ok(Some(devin)) => Some(devin.pr_for(session)),
             Ok(None) => None,
             Err(why) => Some(Err(why.clone())),
         };
-        if let Some(found) = api.and_then(|prs| decide(session, prs, &mut failures)) {
+        if let Some(found) = api.and_then(|prs| decide(prs, &mut failures)) {
             return found;
         }
-        if let Some(found) = decide(session, github(session), &mut failures) {
+        if let Some(found) = decide(github(session), &mut failures) {
             return found;
         }
         let chrome = self.chrome(session);
-        if let Some(found) = decide(session, chrome, &mut failures) {
+        if let Some(found) = decide(chrome, &mut failures) {
             return found;
         }
         if failures.is_empty() {
-            Ok(None)
+            Ok(Vec::new())
         } else {
             Err(failures.join("; "))
         }
@@ -179,29 +179,33 @@ impl<'a> Lookup<'a> {
     }
 }
 
-/// What one source's answer, `prs`, decides: one pull request, or why several can't be told
-/// apart; None to ask the next source, with the source's failure added to `failures`.
+/// What one source's answer, `prs`, decides: its pull requests, oldest first; None to ask the
+/// next source, with the source's failure added to `failures`.
 fn decide(
-    session: &str,
     prs: crate::Result<Vec<String>>,
     failures: &mut Vec<String>,
-) -> Option<crate::Result<Option<String>>> {
+) -> Option<crate::Result<Vec<String>>> {
     match prs {
-        Ok(prs) => match &prs[..] {
-            [] => None,
-            [pr] => Some(Ok(Some(pr.clone()))),
-            _ => Some(Err(format!(
-                "session {session} opened {} pull requests ({}); Rotom can't tell which one the \
-                 link stands for",
-                prs.len(),
-                prs.join(", ")
-            ))),
-        },
+        Ok(prs) if prs.is_empty() => None,
+        Ok(prs) => Some(Ok(oldest_first(prs))),
         Err(why) => {
             failures.push(why);
             None
         }
     }
+}
+
+/// `prs` without repeats, by repository and then number, so a stack reads bottom to top.
+fn oldest_first(mut prs: Vec<String>) -> Vec<String> {
+    fn key(pr: &str) -> (&str, u64) {
+        match pr.rsplit_once("/pull/") {
+            Some((repo, number)) => (repo, number.parse().unwrap_or(u64::MAX)),
+            None => (pr, u64::MAX),
+        }
+    }
+    prs.sort_by(|a, b| key(a).cmp(&key(b)).then_with(|| a.cmp(b)));
+    prs.dedup();
+    prs
 }
 
 /// Each session's last read of its page in Chrome: `{"<session>": {"at", "prs" | "problem"}}`.
@@ -320,6 +324,20 @@ impl Devin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stack_reads_bottom_to_top_by_repository_then_number() {
+        let pr = |repo: &str, n: u32| format!("https://github.com/example-org/{repo}/pull/{n}");
+        assert_eq!(
+            oldest_first(vec![
+                pr("widgets", 10),
+                pr("gadgets", 3),
+                pr("widgets", 9),
+                pr("widgets", 10),
+            ]),
+            [pr("gadgets", 3), pr("widgets", 9), pr("widgets", 10)]
+        );
+    }
 
     #[test]
     fn only_the_exact_session_url_links_a_session() {

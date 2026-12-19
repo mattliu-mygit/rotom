@@ -103,7 +103,7 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
                     {(link) => (
                       <li>
                         <span class="r-mono">{link.url}</span>
-                        <span class="r-mono">{link.pr ? `→ ${link.pr}` : "→ no pull request found"}</span>
+                        <span class="r-mono">{link.prs.length > 0 ? `→ ${link.prs.join(", ")}` : "→ no pull request found"}</span>
                       </li>
                     )}
                   </For>

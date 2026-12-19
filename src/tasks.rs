@@ -95,13 +95,14 @@ impl State {
     }
 }
 
-/// A Devin session link and the pull request its session opened.
+/// A Devin session link and the pull requests its session opened, oldest first; none until Rotom
+/// finds them.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[ts(rename = "DevinLink")]
 pub struct Link {
     pub url: String,
     pub session: String,
-    pub pr: Option<String>,
+    pub prs: Vec<String>,
 }
 
 /// What the AI judge suggests doing with a ping (`judge.rs`).

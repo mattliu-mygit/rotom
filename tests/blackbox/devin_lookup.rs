@@ -106,23 +106,22 @@ fn gh_finds_the_pr_whose_description_holds_the_exact_session_url() {
 }
 
 #[test]
-fn gh_finding_several_prs_for_a_session_fails_without_chrome() {
+fn gh_finding_a_stack_for_a_session_swaps_in_all_of_it_oldest_first_without_chrome() {
     let World { rotom, .. } = world();
     let body = format!("Link to Devin session: https://app.devin.ai/sessions/{SESSION}");
     rotom.gh_answer(
         SESSION,
-        json!([{"url": PR_7, "body": body}, {"url": PR_8, "body": body}, {"url": PR_7, "body": body}]),
+        json!([{"url": PR_8, "body": body}, {"url": PR_7, "body": body}, {"url": PR_8, "body": body}]),
     );
     rotom.poll_once();
     let row = row(&rotom);
-    assert_eq!(row["group"], "failed");
-    assert_eq!(
-        row["detail"],
-        format!(
-            "session {SESSION} opened 2 pull requests ({PR_7}, {PR_8}); Rotom can't tell which \
-             one the link stands for"
-        )
-        .as_str()
+    assert_eq!(row["group"], "ready", "{row}");
+    assert!(
+        row["detail"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("{SESSION} → {PR_7}, {PR_8}")),
+        "{row}"
     );
     assert!(rotom.cua_calls().is_empty());
 }

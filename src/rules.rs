@@ -1,5 +1,6 @@
 //! The link swap rule: find the Devin session links in a Slack message's text, and build the text
-//! with each one replaced by the GitHub pull request its session opened.
+//! with each one replaced by the GitHub pull requests its session opened, joined by `, ` when a
+//! session opened several.
 //!
 //! Slack's API gives links as `<https://app.devin.ai/sessions/abc>` or
 //! `<https://app.devin.ai/sessions/abc|label>`; the rule replaces that whole token with `<pr>`, so a
@@ -70,22 +71,30 @@ pub fn links(text: &str) -> Vec<Link> {
     found
 }
 
-/// `text` with each link whose session `prs` maps to a pull request's URL replaced by that URL,
-/// and the Rotom AI edit mark as its last line. None when no link was replaced, such as when Rotom
-/// already edited the message or no session has a pull request.
-pub fn swap(text: &str, prs: &BTreeMap<String, String>) -> Option<String> {
+/// `text` with each link whose session `prs` maps to pull requests' URLs replaced by them, and the
+/// Rotom AI edit mark as its last line. None when no link was replaced, such as when Rotom already
+/// edited the message or no session has a pull request.
+pub fn swap(text: &str, prs: &BTreeMap<String, Vec<String>>) -> Option<String> {
     let mut swapped = String::with_capacity(text.len());
     let mut copied = 0;
     for link in links(text) {
-        let Some(pr) = prs.get(&link.session) else {
+        let Some(prs) = prs.get(&link.session).filter(|prs| !prs.is_empty()) else {
             continue;
         };
         swapped.push_str(&text[copied..link.span.start]);
-        if text[link.span.clone()].starts_with('<') {
-            swapped.push_str(&format!("<{pr}>"));
-        } else {
-            swapped.push_str(pr);
-        }
+        let wrapped = text[link.span.clone()].starts_with('<');
+        let replacement = prs
+            .iter()
+            .map(|pr| {
+                if wrapped {
+                    format!("<{pr}>")
+                } else {
+                    pr.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        swapped.push_str(&replacement);
         copied = link.span.end;
     }
     if copied == 0 {
@@ -102,10 +111,10 @@ mod tests {
     const PR_7: &str = "https://github.com/example-org/widgets/pull/7";
     const PR_8: &str = "https://github.com/example-org/widgets/pull/8";
 
-    fn prs(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    fn prs(pairs: &[(&str, &str)]) -> BTreeMap<String, Vec<String>> {
         pairs
             .iter()
-            .map(|(session, pr)| (session.to_string(), pr.to_string()))
+            .map(|(session, pr)| (session.to_string(), vec![pr.to_string()]))
             .collect()
     }
 
@@ -121,6 +130,19 @@ mod tests {
         assert_eq!(
             swap(text, &prs(&[("aaa1", PR_7), ("bbb2", PR_8)])).unwrap(),
             format!("Fixed in <{PR_7}> and <{PR_8}>, see both\n_edited by Rotom AI_")
+        );
+    }
+
+    #[test]
+    fn a_session_that_opened_a_stack_is_swapped_for_all_of_its_prs() {
+        let stack = BTreeMap::from([("aaa1".to_owned(), vec![PR_7.to_owned(), PR_8.to_owned()])]);
+        assert_eq!(
+            swap("Stack: <https://app.devin.ai/sessions/aaa1>", &stack).unwrap(),
+            format!("Stack: <{PR_7}>, <{PR_8}>\n_edited by Rotom AI_")
+        );
+        assert_eq!(
+            swap("Stack: https://app.devin.ai/sessions/aaa1", &stack).unwrap(),
+            format!("Stack: {PR_7}, {PR_8}\n_edited by Rotom AI_")
         );
     }
 

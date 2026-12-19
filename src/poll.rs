@@ -129,7 +129,7 @@ fn link_swap(
                 .map(|link| Link {
                     url: link.url,
                     session: link.session,
-                    pr: None,
+                    prs: Vec::new(),
                 })
                 .collect(),
             problem: None,
@@ -382,12 +382,14 @@ fn cursor(state: &Path) -> Option<Timestamp> {
 fn look_up(task: &mut Task, lookup: &mut Lookup) {
     let mut problems = Vec::new();
     for link in &mut task.links {
-        if link.pr.is_some() {
+        if !link.prs.is_empty() {
             continue;
         }
-        match lookup.pr_for(&link.session) {
-            Ok(Some(pr)) => link.pr = Some(pr),
-            Ok(None) => problems.push(format!("session {} has no pull request yet", link.session)),
+        match lookup.prs_for(&link.session) {
+            Ok(prs) if prs.is_empty() => {
+                problems.push(format!("session {} has no pull request yet", link.session));
+            }
+            Ok(prs) => link.prs = prs,
             Err(why) => problems.push(why),
         }
     }
