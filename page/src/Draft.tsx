@@ -32,7 +32,7 @@ export function Draft(props: { task: TaskView; store: PageStore }) {
       </div>
       <div class="r-redraft">
         <TextField label="Note for a redraft" hint="Optional, such as: shorter, and mention the deploy." value={props.store.state.notes[id()] ?? ""} disabled={busy()} onInput={(event) => props.store.note(id(), event.currentTarget.value)} />
-        <Button disabled={busy()} onClick={() => void props.store.redraft(id())}>
+        <Button disabled={busy()} onClick={() => void props.store.redraft(id(), props.task.draft)}>
           Redraft
         </Button>
       </div>

@@ -253,6 +253,23 @@ describe("replies", () => {
     await within(container).findByText(/Drafted a reply to Di/);
     expect(redrafts).toEqual([["--item", draftedPing.id, "--note", "shorter"]]);
   });
+
+  it("saves an unsaved edit before it redrafts, so the agent redrafts from it", async () => {
+    const calls: string[] = [];
+    const { container } = renderWithFakeHost({
+      actions: {
+        ...rotom([draftedPing]).actions,
+        "edit-draft": (args) => (calls.push(`edit-draft ${args[3]}`), "Saved the draft; Slack is unchanged.\n"),
+        redraft: () => (calls.push("redraft"), "Drafted a reply to Di in a DM; edit it on Rotom's page, or Send it.\n"),
+      },
+      openOnReady: `/tasks/${draftedPing.id}`,
+    });
+    const box = await within(container).findByRole("textbox", { name: "Draft reply" });
+    fireEvent.input(box, { target: { value: "Edited" } });
+    fireEvent.click(within(container).getByRole("button", { name: "Redraft" }));
+    await within(container).findByText(/Drafted a reply to Di/);
+    expect(calls).toEqual(["edit-draft Edited", "redraft"]);
+  });
 });
 
 describe("the log", () => {

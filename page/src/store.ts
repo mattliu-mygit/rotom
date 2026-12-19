@@ -246,8 +246,10 @@ export function createPageStore(link: HostLink) {
     sendDraft: async (id: string, saved: string | null) => {
       if (await saveDraft(id, saved)) await act("send", id);
     },
-    /** Drafts task id's reply again, following the note typed for it. */
-    redraft: async (id: string) => {
+    /** Saves an unsaved edit, so the agent redrafts from it, then drafts task id's reply again,
+     * following the note typed for it. */
+    redraft: async (id: string, saved: string | null) => {
+      if (!(await saveDraft(id, saved))) return;
       const note = (typed.notes[id] ?? "").trim();
       const done = await act("redraft", id, note ? ["--note", note] : []);
       if (done) {
