@@ -244,7 +244,8 @@ impl From<&Task> for TaskView {
         TaskView {
             id: task.id.clone(),
             kind: task.kind,
-            state: task.state,
+            // As its row shows it: a stale draft as ready or open again.
+            state: crate::draft::acting_state(task),
             channel: task.channel.clone(),
             channel_label: task.channel_label.clone(),
             ts: task.ts.clone(),
