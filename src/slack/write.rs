@@ -2,7 +2,10 @@
 
 use super::{Error, Slack};
 
-/// Replaces the text of Matt's message `ts` in `channel` with `text`.
+/// Replaces the text of Matt's message `ts` in `channel` with `text`. Passing `text` without
+/// `blocks` is what makes Slack show the new text: per chat.update's docs, "If the `text` argument
+/// is provided and `blocks` are not provided, the `blocks` will be removed, and the provided `text`
+/// will be used for message rendering"; previous blocks stay only when `text` is left out.
 pub fn update(slack: &Slack, channel: &str, ts: &str, text: &str) -> Result<(), Error> {
     slack.call(
         "chat.update",
