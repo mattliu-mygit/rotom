@@ -1,17 +1,27 @@
-//! Rotom's own Cua Driver daemon, which it starts only for a step that needs Chrome and stops when
-//! the step's pass ends, on SIGTERM, and when the `Daemon` drops.
+//! Rotom's own Cua Driver daemons, which it starts only while something needs them and stops when
+//! that ends, on SIGTERM, and when the `Daemon` drops. There are two, each a `Place` with its own
+//! socket, pid file, capability manifest, and lock in Rotom's state folder:
+//!
+//! - `LOOKUP`, for the fixed steps in `cua_steps.rs`: Chrome alone, on Rotom's isolated profile,
+//!   on app.devin.ai alone, with only the browser tools those steps call. Cua lets a manifest that
+//!   lists `browser.origins` use only `browser_*` tools.
+//! - `REQUEST`, for an agent session Matt starts with a request (`request_host.rs`): Chrome and
+//!   Slack desktop, with the desktop tools that read and act on their windows, and the browser
+//!   tools on an isolated profile (no origins list, so not Matt's own profile). Matt accepted that
+//!   an agent he starts this way can act in Chrome and Slack, posting included, without Prompting
+//!   Time's confirmation.
 //!
 //! Rotom launches `CuaDriver.app` through LaunchServices (`open -n -g … --args serve`), so macOS
-//! checks the app's own Accessibility and Screen Recording grants, on Rotom's socket in its state
-//! folder, in `bounded` mode with a capability manifest Rotom writes fresh at each start
-//! (`MANIFEST`): Chrome alone, on Rotom's isolated profile, on app.devin.ai alone, with only the
-//! tools `cua_steps.rs` calls. The daemon's parent is launchd, not Rotom, so Prompting Time's
-//! SIGTERM doesn't reach it; Rotom stops it with `cua-driver stop --socket`. Rotom never names the
-//! shared daemon's socket (`~/Library/Caches/cua-driver/cua-driver.sock`), which other tools use.
+//! checks the app's own Accessibility and Screen Recording grants, on the place's socket in its
+//! state folder, in `bounded` mode with the place's manifest, which Rotom writes fresh at each
+//! start. The daemon's parent is launchd, not Rotom, so Prompting Time's SIGTERM doesn't reach it;
+//! Rotom stops it with `cua-driver stop --socket`. Rotom never names the shared daemon's socket
+//! (`~/Library/Caches/cua-driver/cua-driver.sock`), which other tools use.
 //!
-//! One process at a time uses the daemon: it holds `<state>/cua.lock`, so a poll and Sign in to
-//! Devin never stop each other's daemon as a stale one. A daemon still answering on Rotom's socket
-//! when the lock is free was left by a Rotom that was killed, and is stopped before the start.
+//! One process at a time uses each daemon: it holds the place's lock, so a poll and Sign in to
+//! Devin never stop each other's daemon as a stale one. A daemon still answering on a place's
+//! socket when its lock is free was left by a Rotom that was killed, and is stopped before the
+//! start. Each place touches only its own socket, so the two daemons never stop each other.
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -26,10 +36,29 @@ use crate::{Result, child, signals, state};
 /// The app Rotom launches; a debug build takes `ROTOM_TEST_CUA_APP` instead, so tests never
 /// launch it.
 const APP: &str = "/Applications/CuaDriver.app";
-/// What the daemon may do. `expires_after` and `idle_timeout` are required in bounded mode; Chrome
-/// must be listed under `apps` for `get_browser_state` to bind its window, and `about:blank`
-/// under `origins` for the first navigation from a new tab.
-const MANIFEST: &str = "\
+
+/// Where one of Rotom's daemons lives in its state folder, and what it may do.
+pub struct Place {
+    /// What the daemon is for, in an error message, such as `Rotom's Cua Driver daemon`.
+    pub what: &'static str,
+    pub socket: &'static str,
+    pub pid: &'static str,
+    pub manifest_file: &'static str,
+    pub lock: &'static str,
+    /// The capability manifest, YAML `version: 3`.
+    pub manifest: &'static str,
+}
+
+/// The daemon `cua_steps.rs` reads Devin's pages with. `expires_after` and `idle_timeout` are
+/// required in bounded mode; Chrome must be listed under `apps` for `get_browser_state` to bind its
+/// window, and `about:blank` under `origins` for the first navigation from a new tab.
+pub const LOOKUP: Place = Place {
+    what: "Rotom's Cua Driver daemon",
+    socket: state::CUA_SOCKET,
+    pid: state::CUA_PID,
+    manifest_file: state::CUA_MANIFEST,
+    lock: state::CUA_LOCK,
+    manifest: "\
 version: 3
 expires_after: 1h
 idle_timeout: 10m
@@ -47,7 +76,47 @@ resources:
       - about:blank
   desktop:
     display: false
-";
+",
+};
+
+/// The daemon a request's agent drives Chrome and Slack with, as its MCP server
+/// (`cua-driver mcp --socket`). Cua 0.73.7 accepted it (2026-12-19): it listed Chrome's and
+/// Slack's windows, refused Terminal's (`bounded_resource_outside_manifest`), and with
+/// `desktop.display: false` refused the tools that look at the whole desktop (`list_apps`, and
+/// `list_windows` without a `pid`), so those are left out or need a pid. Left out on purpose:
+/// killing apps, the clipboard, files, downloads, recordings, scripts (`run_script`), settings,
+/// installs, and updates. `cua-driver mcp` still lists every tool to the agent; the daemon refuses
+/// a call to one the manifest leaves out ("outside the capability manifest"). It expires after 2
+/// hours, past a request's 90 minutes, and idles out after 30 minutes, past a long wait for Matt's
+/// approval.
+pub const REQUEST: Place = Place {
+    what: "Rotom's Cua Driver daemon for requests",
+    socket: state::CUA_REQUEST_SOCKET,
+    pid: state::CUA_REQUEST_PID,
+    manifest_file: state::CUA_REQUEST_MANIFEST,
+    lock: state::CUA_REQUEST_LOCK,
+    manifest: "\
+version: 3
+expires_after: 2h
+idle_timeout: 30m
+allow:
+  tools: [check_permissions, start_session, end_session, get_guide, list_windows, launch_app, get_window_state, zoom, click, double_click, right_click, type_text, set_value, press_key, hotkey, scroll, run_steps, browser_prepare, get_browser_state, browser_navigate, browser_click, browser_type, browser_pointer, browser_select]
+resources:
+  apps:
+    - bundle_id: com.google.Chrome
+      windows: all
+      launch: true
+    - bundle_id: com.tinyspeck.slackmacgap
+      windows: all
+      launch: true
+  browser:
+    profiles:
+      - kind: isolated
+  desktop:
+    display: false
+",
+};
+
 /// How long the daemon may take to answer after `open`, and to go after `stop`.
 const START_LIMIT: Duration = Duration::from_secs(30);
 const STOP_LIMIT: Duration = Duration::from_secs(10);
@@ -57,15 +126,16 @@ const CALL_LIMIT: Duration = Duration::from_secs(60);
 /// Time leaves between SIGTERM and SIGKILL.
 const CLEANUP_LIMIT: Duration = Duration::from_secs(2);
 
-/// Why Rotom couldn't start its daemon.
+/// Why Rotom couldn't start a daemon.
 pub enum StartError {
     /// Another Rotom process holds the daemon, such as Sign in to Devin during a poll.
     Busy,
     Failed(String),
 }
 
-/// Rotom's running daemon, stopped when this drops.
+/// One of Rotom's running daemons, stopped when this drops.
 pub struct Daemon {
+    what: &'static str,
     driver: PathBuf,
     socket: PathBuf,
     /// Held while the daemon runs; the lock goes with the file when the process ends.
@@ -73,12 +143,13 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Starts Rotom's daemon with a fresh manifest, once a stale one on its socket is stopped.
-    pub fn start(state: &Path) -> std::result::Result<Daemon, StartError> {
+    /// Starts the daemon at `place` with a fresh manifest, once a stale one on its socket is
+    /// stopped.
+    pub fn start(state: &Path, place: &Place) -> std::result::Result<Daemon, StartError> {
         let failed = StartError::Failed;
         fs::create_dir_all(state)
             .map_err(|error| failed(format!("can't make {}: {error}", state.display())))?;
-        let lock_path = state.join(state::CUA_LOCK);
+        let lock_path = state.join(place.lock);
         let lock = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -95,8 +166,9 @@ impl Daemon {
                 )));
             }
         }
-        let socket = state.join(state::CUA_SOCKET);
+        let socket = state.join(place.socket);
         let daemon = Daemon {
+            what: place.what,
             driver: driver(),
             socket,
             _lock: lock,
@@ -104,8 +176,8 @@ impl Daemon {
         if daemon.answers() {
             daemon.stop_and_wait().map_err(failed)?;
         }
-        let manifest = state.join(state::CUA_MANIFEST);
-        state::write_atomic(&manifest, MANIFEST)
+        let manifest = state.join(place.manifest_file);
+        state::write_atomic(&manifest, place.manifest)
             .map_err(|error| failed(format!("can't write {}: {error}", manifest.display())))?;
         let app = app();
         let launched = child::run(
@@ -115,7 +187,7 @@ impl Daemon {
                 .args(["--args", "serve", "--socket"])
                 .arg(&daemon.socket)
                 .arg("--pid-file")
-                .arg(state.join(state::CUA_PID))
+                .arg(state.join(place.pid))
                 .args(["--permission-mode", "bounded", "--capability-manifest"])
                 .arg(&manifest)
                 .args(["--approve-capability-manifest", "--no-overlay"]),
@@ -146,6 +218,16 @@ impl Daemon {
             thread::sleep(tick());
         }
         Ok(daemon)
+    }
+
+    /// The socket the daemon answers on, which `cua-driver mcp --socket` takes.
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    /// The `cua-driver` Rotom runs: from `PATH`, else the one inside the app.
+    pub fn driver(&self) -> &Path {
+        &self.driver
     }
 
     /// Calls `tool` with `args` and returns its JSON answer, a refusal included. The call is
@@ -184,13 +266,13 @@ impl Daemon {
             .map_err(|_| format!("Cua's {tool} answered with something other than JSON"))
     }
 
-    /// Whether a daemon answers on Rotom's socket.
+    /// Whether a daemon answers on its socket.
     fn answers(&self) -> bool {
         self.driver_command("status", STOP_LIMIT)
             .is_ok_and(|ended| ended.status.success())
     }
 
-    /// Asks the daemon on Rotom's socket to exit, and waits until it no longer answers.
+    /// Asks the daemon on its socket to exit, and waits until it no longer answers.
     fn stop_and_wait(&self) -> Result<()> {
         let _ = self.driver_command("stop", STOP_LIMIT);
         let started = Instant::now();
@@ -207,7 +289,7 @@ impl Daemon {
         Ok(())
     }
 
-    /// `cua-driver <command> --socket <Rotom's socket>`, which runs also while Rotom is stopping.
+    /// `cua-driver <command> --socket <its socket>`, which runs also while Rotom is stopping.
     fn driver_command(&self, command: &str, limit: Duration) -> Result<child::Ended> {
         child::run(
             Command::new(&self.driver)
@@ -223,7 +305,7 @@ impl Daemon {
 impl Drop for Daemon {
     fn drop(&mut self) {
         if let Err(error) = self.driver_command("stop", STOP_LIMIT) {
-            eprintln!("can't stop Rotom's Cua Driver daemon: {error}");
+            eprintln!("can't stop {}: {error}", self.what);
         }
     }
 }

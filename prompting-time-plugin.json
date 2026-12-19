@@ -3,13 +3,14 @@
   "name": "rotom",
   "title": "Rotom",
   "version": "0.1.0",
-  "description": "Watches Slack for menial chores and does them once you confirm. It finds your messages with Devin session links, looks up the GitHub pull request each session opened (through Devin's API when you add a token, else GitHub's search with your gh login, else by reading the session's page in Rotom's own Chrome, at most hourly), and offers to swap the links, marking the edit as from Rotom AI. It lists what pinged you in Slack's Activity and Threads views as Pings, each with Open and Done, and marks nothing read in Slack. After each poll that finds new pings, an AI run with no tools suggests which need your reply; Reply drafts one with a read-only AI run, which you can edit on Rotom's page before Send posts it in the thread, marked as sent by Rotom AI. Neither AI run can send anything or gets your Slack session or Devin token. It reads Slack as you, with the browser session you copy into the Keychain.",
+  "description": "Watches Slack for menial chores and does them once you confirm. It finds your messages with Devin session links, looks up the GitHub pull request each session opened (through Devin's API when you add a token, else GitHub's search with your gh login, else by reading the session's page in Rotom's own Chrome, at most hourly), and offers to swap the links, marking the edit as from Rotom AI. It lists what pinged you in Slack's Activity and Threads views as Pings, each with Open and Done, and marks nothing read in Slack. After each poll that finds new pings, an AI run with no tools suggests which need your reply; Reply drafts one with a read-only AI run, which you can edit on Rotom's page before Send posts it in the thread, marked as sent by Rotom AI. Neither AI run can send anything or gets your Slack session or Devin token. It reads Slack as you, with the browser session you copy into the Keychain. On its page you can also give an agent (Claude Code or Devin) a request in your words: it acts in Chrome and Slack desktop through a Cua Driver of Rotom's own that reaches no other app, without asking you first, posting in Slack as you included; anything else its CLI asks about, such as a command, waits for your confirmed answer.",
   "start": ["bin/rotom", "run"],
   "prerequisites": [],
   "page": { "entry": "page/dist/index.html", "protocol": 2 },
   "status": {
     "format": 2,
     "groups": [
+      { "id": "approval", "title": "Waiting on your answer", "needs_you": true, "order": 0 },
       { "id": "ready", "title": "Ready to send", "needs_you": true, "order": 1 },
       { "id": "suggested", "title": "Suggested replies", "needs_you": true, "order": 2 },
       { "id": "failed", "title": "Failed", "needs_you": true, "order": 3 },
@@ -17,7 +18,7 @@
       { "id": "working", "title": "Working", "needs_you": false, "order": 5 },
       { "id": "done", "title": "Done", "needs_you": false, "order": 6 }
     ],
-    "item_actions": ["send", "reply", "redraft", "skip", "open", "done"]
+    "item_actions": ["send", "reply", "redraft", "skip", "open", "done", "request-stop"]
   },
   "settings": "schemas/settings.json",
   "actions": [
@@ -38,6 +39,10 @@
     { "name": "done", "title": "Done", "description": "Moves the ping to Done. Slack is unchanged: Rotom marks nothing read there, and keeps the ping done when Slack lists it again, until a newer message in its thread or DM brings it back to Pings.", "command": ["bin/rotom", "done"], "confirm": false, "timeout_seconds": 120 },
     { "name": "tasks", "title": "Read tasks", "description": "Prints every task and ping as JSON for Rotom's page, newest first, also those past the 50 rows the sidebar shows. Reads files only.", "command": ["bin/rotom", "tasks"], "confirm": false, "timeout_seconds": 120 },
     { "name": "task", "title": "Read a task", "description": "Prints one task as JSON for Rotom's page: its message text, the links found and their pull requests, its problem, and what Rotom did with it from the action log. Reads files only.", "command": ["bin/rotom", "task"], "confirm": false, "timeout_seconds": 120 },
+    { "name": "request", "title": "Give the agent a request", "description": "Starts an agent session (Claude Code or Devin, as your settings' AI) on your request, in your words, and returns once the running Rotom took it; one runs at a time. The agent sees and acts in Google Chrome and Slack's desktop app through a Cua Driver daemon of Rotom's own, limited to those two apps, and does so without asking you: it can click, type, and send messages in Slack as you. Anything else its CLI asks about, such as a shell command, waits for your answer on Rotom's page, which Prompting Time confirms. Codex CLI can't take requests. Rotom stops the agent and its Cua daemon when the request ends, when you stop it, and when Prompting Time quits.", "command": ["bin/rotom", "request"], "confirm": false, "timeout_seconds": 120 },
+    { "name": "request-answer", "title": "Answer the agent", "description": "Answers an approval the request's agent waits on: <request-id> <approval-id> <option-id> allows or rejects the call once; with --guide <text> and the reject-once option, rejects it and sends your text to the agent as its next message. Runs after a confirmation that shows your request, what the agent asks to run, your answer, and your guidance. Writes only in Rotom's state folder; posts nothing.", "command": ["bin/rotom", "request-answer"], "confirm": true, "timeout_seconds": 120 },
+    { "name": "request-stop", "title": "Stop", "description": "Stops the running request: interrupts the agent, stops its session, and stops Rotom's Cua daemon for requests, then waits until they have.", "command": ["bin/rotom", "request-stop"], "confirm": false, "timeout_seconds": 120 },
+    { "name": "request-view", "title": "Read a request", "description": "Prints a request (--id, or the newest) as JSON for Rotom's page: your words, what the agent said and did, the approvals it waits on, and the requests before it. Reads files only.", "command": ["bin/rotom", "request-view"], "confirm": false, "timeout_seconds": 120 },
     { "name": "log", "title": "Read the action log", "description": "Prints the newest 500 entries of Rotom's action log (log.jsonl in its state folder) as JSON for Rotom's page, newest first, with how many the log holds. Reads files only.", "command": ["bin/rotom", "log"], "confirm": false, "timeout_seconds": 120 }
   ]
 }

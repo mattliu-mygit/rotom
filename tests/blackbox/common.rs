@@ -10,7 +10,8 @@
 //! drives Chrome, or searches GitHub: `open` records its arguments in `<root>/opened`; `cua-driver`
 //! records each command in `<root>/fake-cua/calls` and answers tool calls with canned JSON
 //! (`Rotom::cua_answer`), its daemon "running" while `<root>/fake-cua/running` exists, which the
-//! stand-in `open` makes when it launches the app; `gh` records its arguments in
+//! stand-in `open` makes when it launches the app (`running-<socket name>` for a daemon on another
+//! socket, such as the one for requests); `gh` records its arguments in
 //! `<root>/fake-gh/calls` and answers a search for a session with `<root>/fake-gh/<session>.json`,
 //! else `[]`. A debug build of Rotom takes its CuaDriver.app path from `ROTOM_TEST_CUA_APP`, here a
 //! path that doesn't exist, and its wait between looks at Chrome from `ROTOM_TEST_CUA_TICK_MS`.
@@ -130,6 +131,38 @@ impl Rotom {
     /// Whether the stand-in Cua daemon runs.
     pub fn cua_running(&self) -> bool {
         self.root.join("fake-cua/running").exists()
+    }
+
+    /// Whether the stand-in Cua daemon for requests (on `cua-request.sock`) runs.
+    pub fn cua_request_running(&self) -> bool {
+        self.root.join("fake-cua/running-cua-request.sock").exists()
+    }
+
+    /// Makes the stand-in Cua daemon for requests run, as one a killed Rotom left behind.
+    pub fn cua_request_leave_running(&self) {
+        fs::write(self.root.join("fake-cua/running-cua-request.sock"), "").unwrap();
+    }
+
+    /// The command lines of the sessions the stand-in `name` (`claude` or `devin`) ran, oldest
+    /// first.
+    pub fn sessions(&self, name: &str) -> Vec<Vec<String>> {
+        let folder = self.root.join(format!("fake-{name}/sessions"));
+        let mut found: Vec<(u32, Vec<String>)> = fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let number = name.trim_end_matches(".argv").parse().unwrap();
+                let argv = fs::read_to_string(entry.path()).unwrap();
+                (
+                    number,
+                    argv.split_terminator('\0').map(str::to_owned).collect(),
+                )
+            })
+            .collect();
+        found.sort_by_key(|(number, _)| *number);
+        found.into_iter().map(|(_, argv)| argv).collect()
     }
 
     /// Makes the stand-in Cua daemon run, as one a killed Rotom left behind.
@@ -301,9 +334,24 @@ fn fake_agents(root: &Path) {
     let fake = root.join("fake-claude");
     fs::create_dir_all(fake.join("runs")).unwrap();
     for (name, version) in VERSIONS {
+        // A session (Claude's `--permission-prompt-tool stdio`, Devin's `acp`) records its
+        // command line in `<root>/fake-<name>/sessions/<n>.argv` and becomes the stand-in in
+        // tests/fixtures/agents.
+        let session = |fixture: &str, marker: &str| {
+            format!(
+                "for arg in \"$@\"; do if [ \"$arg\" = {marker} ]; then\n\
+                 sessions='{root}/fake-{name}/sessions'; mkdir -p \"$sessions\"\n\
+                 n=$(ls \"$sessions\" | wc -l | tr -d ' ')\n\
+                 printf '%s\\0' \"$@\" > \"$sessions/$n.argv\"\n\
+                 exec /usr/bin/python3 '{fixtures}/{fixture}' \"$@\"\n\
+                 fi; done\n",
+                root = root.display(),
+                fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/agents"),
+            )
+        };
         let body = match name {
             "claude" => format!(
-                "fake='{}'\n\
+                "{}fake='{}'\n\
                  n=$(ls \"$fake/runs\" | wc -l | tr -d ' ')\n\
                  run=\"$fake/runs/$n\"\n\
                  mkdir -p \"$run\"\n\
@@ -313,7 +361,12 @@ fn fake_agents(root: &Path) {
                  if grep -q '<pings>' \"$run/stdin\"; then kind=judge; else kind=draft; fi\n\
                  echo $kind > \"$run/kind\"\n\
                  if [ -f \"$fake/$kind.jsonl\" ]; then cat \"$fake/$kind.jsonl\"; else echo \"fake claude has no $kind answer\" >&2; exit 1; fi",
+                session("claude-session", "--permission-prompt-tool"),
                 fake.display()
+            ),
+            "devin" => format!(
+                "{}echo 'fake devin: only sessions are used in these tests' >&2\nexit 1",
+                session("acp-agent", "acp")
             ),
             _ => format!("echo 'fake {name}: not used in these tests' >&2\nexit 1"),
         };
@@ -407,7 +460,9 @@ fn fake_tools(root: &Path) {
             "open",
             format!(
                 "echo \"$*\" >> '{opened}'\n\
-                 case \"$*\" in *' --args serve '*) echo \"open $*\" >> '{cua}/calls'; : > '{cua}/running';; esac",
+                 sock=''; prev=''; for arg in \"$@\"; do [ \"$prev\" = --socket ] && sock=\"$arg\"; prev=\"$arg\"; done\n\
+                 case \"${{sock##*/}}\" in cua.sock) marker=running;; *) marker=\"running-${{sock##*/}}\";; esac\n\
+                 case \"$*\" in *' --args serve '*) echo \"open $*\" >> '{cua}/calls'; : > \"{cua}/$marker\";; esac",
                 opened = root.join("opened").display(),
                 cua = cua.display()
             ),
@@ -417,13 +472,14 @@ fn fake_tools(root: &Path) {
             format!(
                 "fake='{}'\n\
                  echo \"$*\" >> \"$fake/calls\"\n\
+                 case \"${{3##*/}}\" in cua.sock) running=\"$fake/running\";; *) running=\"$fake/running-${{3##*/}}\";; esac\n\
                  case \"$1\" in\n\
-                 status) if [ -f \"$fake/running\" ]; then echo 'Cua Driver daemon is running'; exit 0; fi; echo 'Cua Driver daemon is not running'; exit 1;;\n\
-                 stop) if [ -f \"$fake/running\" ]; then rm \"$fake/running\"; exit 0; fi; echo 'Cua Driver daemon is not running'; exit 1;;\n\
+                 status) if [ -f \"$running\" ]; then echo 'Cua Driver daemon is running'; exit 0; fi; echo 'Cua Driver daemon is not running'; exit 1;;\n\
+                 stop) if [ -f \"$running\" ]; then rm \"$running\"; exit 0; fi; echo 'Cua Driver daemon is not running'; exit 1;;\n\
                  call) ;;\n\
                  *) echo \"fake cua-driver: no $1\" >&2; exit 2;;\n\
                  esac\n\
-                 [ -f \"$fake/running\" ] || {{ echo 'Cua Driver daemon is not running' >&2; exit 1; }}\n\
+                 [ -f \"$running\" ] || {{ echo 'Cua Driver daemon is not running' >&2; exit 1; }}\n\
                  key=\"$4\"\n\
                  case \"$5\" in\n\
                  *dom_refs_v1*) key=\"$4.dom\";;\n\

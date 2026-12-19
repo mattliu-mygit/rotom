@@ -58,7 +58,12 @@ fn status(state: &Path) -> Status {
     };
     blockers.extend(signin::blocker(state));
     blockers.extend(pings_blocker(state));
-    let mut status = Status::new(Some(agent), blockers, items(state));
+    let mut items = items(state);
+    // The running request first, so the 50-item limit never leaves it out.
+    if let Some(item) = request_item(state) {
+        items.insert(0, item);
+    }
+    let mut status = Status::new(Some(agent), blockers, items);
     status.paused = Some(paused);
     status
 }
@@ -85,6 +90,39 @@ fn pings_blocker(state: &Path) -> Option<Blocker> {
         dot: Dot::Error,
         route: "/".into(),
         action: None,
+    })
+}
+
+/// The row of the request that runs now (`request.rs`): in Waiting on your answer while its agent
+/// waits on an approval, else in Working, with Stop.
+fn request_item(state: &Path) -> Option<Item> {
+    let request = crate::request::current(state)?;
+    let waiting = crate::approvals::waiting(state, &request.id);
+    let asked = crate::request::short(&request.text);
+    let (group, dot, title, detail) = match waiting.first() {
+        Some(approval) => (
+            "approval",
+            Dot::Attention,
+            format!("Your request waits on your answer: \"{asked}\""),
+            Some(format!("{} asks: {}", request.ai, approval.title)),
+        ),
+        None => (
+            "working",
+            Dot::Running,
+            format!("Working on your request: \"{asked}\""),
+            Some(format!("{} with Cua in Chrome and Slack", request.ai)),
+        ),
+    };
+    Some(Item {
+        id: request.id.clone(),
+        group: group.into(),
+        title,
+        detail,
+        dot,
+        project: None,
+        updated_at: request.updated_at.clone(),
+        route: format!("/request/{}", request.id),
+        actions: vec!["request-stop".into()],
     })
 }
 

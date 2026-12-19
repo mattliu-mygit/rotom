@@ -3,6 +3,7 @@
 
 mod actions;
 mod agent;
+mod approvals;
 mod child;
 mod cua;
 mod cua_steps;
@@ -15,6 +16,8 @@ mod mark;
 mod page;
 mod page_types;
 mod poll;
+mod request;
+mod request_host;
 mod rules;
 mod run;
 mod secrets;
@@ -118,6 +121,38 @@ enum Command {
     },
     /// For the page: prints the action log's newest 500 entries as JSON, newest first.
     Log,
+    /// Hands your request, in your words, to an agent (the AI the settings name) that can act in
+    /// Chrome and Slack through Rotom's Cua daemon; returns once the running Rotom took it.
+    Request {
+        /// What the agent should do.
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
+    /// Answers an approval the request's agent waits on, after Prompting Time's confirmation:
+    /// `--print` saves the request and prints its fingerprint, `--expect <fingerprint>` answers.
+    RequestAnswer {
+        /// The request's ID.
+        request: String,
+        /// The approval's ID.
+        approval: String,
+        /// The option to answer with, such as `allow` or `reject`.
+        option: String,
+        /// With the option that rejects the call once: the text the agent gets as its next message.
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        guide: Option<String>,
+        #[command(flatten)]
+        confirm: send::ConfirmFlags,
+    },
+    /// Stops the running request (or the one `--item` names), its agent and its Cua daemon.
+    RequestStop {
+        #[arg(long = "item", value_name = "REQUEST_ID")]
+        item: Option<String>,
+    },
+    /// For the page: prints a request (by default the newest) with its events and approvals.
+    RequestView {
+        #[arg(long, value_name = "REQUEST_ID")]
+        id: Option<String>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -153,6 +188,32 @@ fn main() -> ExitCode {
         Command::Tasks => page::tasks(),
         Command::Task { item } => page::task(&item),
         Command::Log => page::log(),
+        Command::Request { text } => request::start(&text),
+        Command::RequestAnswer {
+            request,
+            approval,
+            option,
+            guide,
+            confirm,
+        } => match approvals::answer(
+            &request,
+            &approval,
+            &option,
+            guide.as_deref(),
+            &confirm.mode(),
+        ) {
+            Ok(()) => Ok(()),
+            Err(approvals::Error::Refused(reason)) => Err(reason),
+            Err(approvals::Error::Changed) => {
+                eprintln!(
+                    "rotom: the approval or your answer changed after you confirmed; nothing was \
+                     answered. Prompting Time shows the new request."
+                );
+                return ExitCode::from(prompting_time_plugin::confirm::CHANGED_EXIT as u8);
+            }
+        },
+        Command::RequestStop { item } => request::stop(item.as_deref()),
+        Command::RequestView { id } => request::view(id.as_deref()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

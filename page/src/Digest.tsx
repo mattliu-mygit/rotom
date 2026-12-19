@@ -6,6 +6,7 @@ import type { PageStore } from "./store";
 
 /** The manifest's `status.groups`, in their order; a test checks they match. */
 export const GROUPS = [
+  { id: "approval", title: "Waiting on your answer" },
   { id: "ready", title: "Ready to send" },
   { id: "suggested", title: "Suggested replies" },
   { id: "failed", title: "Failed" },

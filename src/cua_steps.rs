@@ -54,7 +54,7 @@ pub struct Browser {
 impl Browser {
     /// Starts the daemon and Rotom's Chrome, and binds its tab.
     pub fn open(state: &std::path::Path) -> std::result::Result<Browser, StartError> {
-        let daemon = Daemon::start(state)?;
+        let daemon = Daemon::start(state, &cua::LOOKUP)?;
         let started = checked(
             "start_session",
             daemon.call("start_session", &json!({"session": SESSION})),

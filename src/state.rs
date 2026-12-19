@@ -34,10 +34,22 @@ pub const CUA_SOCKET: &str = "cua.sock";
 pub const CUA_PID: &str = "cua.pid";
 pub const CUA_MANIFEST: &str = "cua-manifest.yaml";
 pub const CUA_LOCK: &str = "cua.lock";
+/// The same four for the daemon a request's agent uses (`cua::REQUEST`).
+pub const CUA_REQUEST_SOCKET: &str = "cua-request.sock";
+pub const CUA_REQUEST_PID: &str = "cua-request.pid";
+pub const CUA_REQUEST_MANIFEST: &str = "cua-request-manifest.yaml";
+pub const CUA_REQUEST_LOCK: &str = "cua-request.lock";
 /// Each Devin session's last read of its page in Chrome, as JSON (`devin.rs`).
 pub const DEVIN_PAGES: &str = "devin-pages.json";
-/// The requests confirm actions saved for Prompting Time to show, `requests/<action>-<id>.json`.
+/// The requests confirm actions saved for Prompting Time to show, `requests/<action>-<id>.json`,
+/// and the folder of each request Matt gave an agent, `requests/request-<…>/` (`request.rs`).
 pub const REQUESTS: &str = "requests";
+/// Written by `request` with the new request's ID; `rotom run` removes it and starts the request.
+pub const REQUEST_START: &str = "request-start";
+/// The ID of the request `rotom run` hosts now, present while one runs.
+pub const REQUEST_CURRENT: &str = "request-current";
+/// The approvals a request's agent waits on, `approvals/<request id>/` (`approvals.rs`).
+pub const APPROVALS: &str = "approvals";
 
 pub fn dir() -> crate::Result<PathBuf> {
     prompting_time_plugin::state_dir(NAME)

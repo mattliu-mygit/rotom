@@ -35,6 +35,7 @@ const ACTIONS: Record<string, string> = {
   reply: "Drafted a reply",
   redraft: "Drafted the reply again",
   edit_draft: "Saved your edit of the draft",
+  request: "Ran your request",
 };
 
 /** What a log entry says Rotom did, such as "Sent", or "Send failed: <why>". */

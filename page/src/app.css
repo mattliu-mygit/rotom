@@ -193,3 +193,30 @@ h2 {
 .r-draft .r-redraft > :first-child {
   flex: 1 1 16rem;
 }
+
+/* The Request tab: the conversation grows with the page, the composer under it. */
+.r-request {
+  display: grid;
+  gap: var(--s-space-12);
+}
+
+.r-chat {
+  min-block-size: 24rem;
+}
+
+/* The agent's words and Matt's, as text with their line breaks. */
+.r-chat-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.r-guide {
+  display: grid;
+  gap: var(--s-space-4);
+  inline-size: 100%;
+}
+
+.r-earlier {
+  display: grid;
+  gap: var(--s-space-4);
+}

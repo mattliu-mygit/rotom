@@ -11,6 +11,7 @@ mod manifest;
 mod page;
 mod pings;
 mod replies;
+mod requests;
 mod run;
 mod settings;
 mod status;
