@@ -6,6 +6,8 @@ mod devin;
 mod http;
 mod log;
 mod mark;
+mod page;
+mod page_types;
 mod poll;
 mod rules;
 mod run;
@@ -76,6 +78,15 @@ enum Command {
         #[arg(long = "item", value_name = "TASK_ID")]
         item: String,
     },
+    /// For the page: prints every task as JSON, newest first.
+    Tasks,
+    /// For the page: prints one task as JSON, with its entries in the action log.
+    Task {
+        #[arg(long = "item", value_name = "TASK_ID")]
+        item: String,
+    },
+    /// For the page: prints the action log's newest 500 entries as JSON, newest first.
+    Log,
 }
 
 fn main() -> ExitCode {
@@ -104,6 +115,9 @@ fn main() -> ExitCode {
         Command::Skip { item } => actions::skip(&item),
         Command::Done { item } => actions::done(&item),
         Command::Open { item } => actions::open(&item),
+        Command::Tasks => page::tasks(),
+        Command::Task { item } => page::task(&item),
+        Command::Log => page::log(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

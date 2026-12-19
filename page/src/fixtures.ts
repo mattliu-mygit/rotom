@@ -1,0 +1,71 @@
+import type { LogEntry, LogResponse, TaskResponse, TasksResponse, TaskView } from "./api.gen";
+
+/** A task as `tasks` prints it, with its row. */
+export function taskView(task: Partial<TaskView> & Pick<TaskView, "id" | "row">): TaskView {
+  return {
+    kind: "ping",
+    state: "open",
+    channel: "C1",
+    channel_label: "#team",
+    ts: "1700000000.000100",
+    thread_ts: null,
+    permalink: "https://example.slack.com/archives/C1/p1700000000000100",
+    links: [],
+    reason: null,
+    from: null,
+    text: null,
+    reaction: null,
+    problem: null,
+    closed: null,
+    created_at: "2026-12-18T10:00:00Z",
+    updated_at: "2026-12-18T10:00:00Z",
+    ...task,
+  };
+}
+
+export const readySwap = taskView({
+  id: "swap-C2-1700000100-000200",
+  kind: "link_swap",
+  state: "ready",
+  channel: "C2",
+  channel_label: "a DM",
+  links: [
+    { url: "https://app.devin.ai/sessions/abc", session: "abc", pr: "https://github.com/o/r/pull/7" },
+    { url: "https://app.devin.ai/sessions/def", session: "def", pr: null },
+  ],
+  row: { group: "ready", title: "Swap 2 Devin links in your message in a DM (1:40 PM)", detail: "https://app.devin.ai/sessions/abc → https://github.com/o/r/pull/7", dot: "attention", actions: ["send", "skip"] },
+});
+
+export const failedSwap = taskView({
+  id: "swap-C3-1700000200-000300",
+  kind: "link_swap",
+  state: "failed",
+  problem: "Devin has no pull request for session ghi yet",
+  row: { group: "failed", title: "Can't swap 1 Devin link in your message in #infra (1:45 PM)", detail: "Devin has no pull request for session ghi yet", dot: "error", actions: ["skip"] },
+});
+
+/** A ping whose text holds markup, which the page must show as text. */
+export const openPing = taskView({
+  id: "ping-C1-1700000000-000100",
+  reason: "mention",
+  from: "Ana",
+  text: '<img src="x" onerror="alert(1)"> <b>can you look</b> at this?',
+  row: { group: "pings", title: "Ana mentioned you in #team (1:30 PM)", detail: "<b>can you look</b> at this?", dot: "idle", actions: ["open", "done", "skip"] },
+});
+
+export const donePing = taskView({
+  id: "thread-C1-1700000000-000050",
+  reason: "thread",
+  state: "done",
+  from: "Bo",
+  closed: "read_in_slack",
+  row: { group: "done", title: "Bo replied in a thread you follow in #team (1:00 PM)", detail: null, dot: "success", actions: ["open"] },
+});
+
+export const tasksOf = (...tasks: TaskView[]): TasksResponse => ({ format: 1, tasks });
+
+export const entry = (action: string, task: string | null, ok = true, error: string | null = null, at = "2026-12-18T11:00:00Z"): LogEntry => ({ at, action, task, ok, error });
+
+export const logOf = (entries: LogEntry[], total = entries.length): LogResponse => ({ format: 1, entries, total });
+
+export const taskAnswer = (task: TaskView, history: LogEntry[] = []): TaskResponse => ({ format: 1, task, history });

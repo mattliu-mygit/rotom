@@ -7,6 +7,7 @@ mod fake_http;
 mod fake_slack;
 mod link_swap;
 mod manifest;
+mod page;
 mod pings;
 mod run;
 mod settings;

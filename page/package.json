@@ -1,0 +1,33 @@
+{
+  "name": "rotom-page",
+  "private": true,
+  "description": "Rotom's page in Prompting Time: the digest of tasks and pings, each task's detail, and the action log, through page protocol 2.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "generate:types": "cd .. && ROTOM_WRITE_PAGE_TYPES=1 cargo test --locked --bin rotom page_types",
+    "check:types": "cd .. && cargo test --locked --bin rotom page_types"
+  },
+  "dependencies": {
+    "@solidjs/web": "2.0.1",
+    "solid-ditto": "file:../../solid-ditto-plugin-page/solid-ditto-0.8.0.tgz",
+    "solid-js": "2.0.1"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "3.0.1",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/jest-dom": "6.10.0",
+    "jsdom": "30.0.1",
+    "typescript": "5.9.3",
+    "vite": "8.2.6",
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "@solidjs/compiler": "2.0.1",
+    "@solidjs/signals": "2.0.1"
+  }
+}

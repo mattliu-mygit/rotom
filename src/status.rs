@@ -104,13 +104,16 @@ fn items(state: &Path) -> Vec<Item> {
             .then_with(|| b.updated_at.cmp(&a.updated_at))
             .then_with(|| b.ts.cmp(&a.ts))
     });
-    tasks
-        .iter()
-        .map(|task| match task.kind {
-            Kind::LinkSwap => link_swap_item(task),
-            Kind::Ping => ping_item(task),
-        })
-        .collect()
+    tasks.iter().map(item).collect()
+}
+
+/// The row of `task`: its group, title, detail, dot, and actions, which the page's digest shows too
+/// (`page.rs`).
+pub fn item(task: &Task) -> Item {
+    match task.kind {
+        Kind::LinkSwap => link_swap_item(task),
+        Kind::Ping => ping_item(task),
+    }
 }
 
 fn link_swap_item(task: &Task) -> Item {

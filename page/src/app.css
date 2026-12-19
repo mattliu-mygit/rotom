@@ -1,0 +1,183 @@
+/* Rotom's page. Every value is a Sigil variable from Ditto's styles.css; color appears only where
+   a status means it, as in Ditto's status dots, and red for what failed. */
+html,
+body,
+#root {
+  block-size: 100%;
+  margin: 0;
+}
+
+body {
+  font-size: var(--s-size-sm);
+  line-height: var(--s-leading-relaxed);
+  background: var(--s-background);
+  color: var(--s-text);
+}
+
+h1,
+h2,
+p,
+dl,
+dd,
+pre {
+  margin: 0;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.r-page {
+  box-sizing: border-box;
+  max-inline-size: var(--s-content-max);
+  margin-inline: auto;
+  padding: var(--s-space-12) var(--s-space-16) var(--s-space-24);
+}
+
+.r-page .pt-tabpanel {
+  display: grid;
+  gap: var(--s-space-16);
+  padding-block-start: var(--s-space-12);
+}
+
+.r-quiet {
+  color: var(--s-text-secondary);
+}
+
+.r-error,
+.r-problem,
+[data-failed] {
+  color: var(--s-error);
+}
+
+.r-group {
+  display: grid;
+  gap: var(--s-space-4);
+}
+
+h1 {
+  font-size: var(--s-size-lg);
+  font-weight: var(--s-weight-semibold);
+}
+
+h2 {
+  font-size: var(--s-size-sm);
+  font-weight: var(--s-weight-semibold);
+  color: var(--s-text-secondary);
+}
+
+.r-count {
+  font-weight: var(--s-weight-normal);
+}
+
+/* A digest row: the task's ListRow, which opens it, then its actions under it. */
+.r-row {
+  display: grid;
+  gap: var(--s-space-4);
+  padding-block-end: var(--s-space-8);
+  border-block-end: 1px solid var(--s-border-muted);
+}
+
+.r-actions {
+  display: grid;
+  gap: var(--s-space-4);
+  padding-inline-start: calc(var(--s-control-icon-size) + var(--s-space-16));
+}
+
+.r-detail .r-actions {
+  padding-inline-start: 0;
+}
+
+.r-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-space-8);
+}
+
+.r-outcome {
+  color: var(--s-text-secondary);
+}
+
+.r-detail {
+  display: grid;
+  gap: var(--s-space-12);
+}
+
+.r-detail section {
+  display: grid;
+  gap: var(--s-space-4);
+}
+
+.r-back {
+  justify-self: start;
+}
+
+.r-state {
+  display: flex;
+  align-items: center;
+  gap: var(--s-space-8);
+  color: var(--s-text-secondary);
+}
+
+.r-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-space-4) var(--s-space-12);
+}
+
+.r-facts dt {
+  color: var(--s-text-secondary);
+}
+
+.r-mono,
+.r-text {
+  font-family: var(--s-font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* Slack's text as Slack gave it, line breaks kept. */
+.r-text {
+  padding: var(--s-space-8) var(--s-space-12);
+  border: 1px solid var(--s-border-muted);
+  background: var(--s-surface-sunken);
+  white-space: pre-wrap;
+}
+
+.r-links li {
+  display: grid;
+}
+
+.r-history {
+  display: grid;
+  gap: var(--s-space-4);
+}
+
+.r-time {
+  color: var(--s-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.r-history li[data-failed] .r-time {
+  color: var(--s-text-secondary);
+}
+
+.r-log li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-space-8);
+}
+
+/* A task's title in the log, which opens the task. */
+.r-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--s-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}

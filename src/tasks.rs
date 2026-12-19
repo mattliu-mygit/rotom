@@ -15,11 +15,13 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::{Result, state};
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(rename = "TaskKind")]
 pub enum Kind {
     /// Swap the Devin session links in Matt's message for their pull requests.
     LinkSwap,
@@ -29,8 +31,9 @@ pub enum Kind {
 }
 
 /// Why a ping pinged Matt, from the Activity view's item type or the Threads view.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(rename = "PingReason")]
 pub enum Reason {
     /// `@Matt` (`at_user`), also in a channel he hasn't joined (`unjoined_channel_mention`).
     Mention,
@@ -47,15 +50,17 @@ pub enum Reason {
 }
 
 /// Why the poll, not Matt, moved a ping to Done.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(rename = "PingClosed")]
 pub enum Closed {
     /// Slack stopped listing it as unread: Matt read it in Slack, or resolved it there.
     ReadInSlack,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(rename = "TaskState")]
 pub enum State {
     /// Waits for Matt to Send.
     Ready,
@@ -83,7 +88,8 @@ impl State {
 }
 
 /// A Devin session link and the pull request its session opened.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[ts(rename = "DevinLink")]
 pub struct Link {
     pub url: String,
     pub session: String,
