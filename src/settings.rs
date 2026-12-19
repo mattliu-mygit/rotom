@@ -21,7 +21,7 @@ const HEADER: &str = "# Rotom's settings. Prompting Time's Settings tab saves ch
 pub struct Settings {
     pub poll_minutes: i64,
     /// The Slack workspace's address, without a trailing `/`, such as
-    /// `https://example.slack.com`.
+    /// `https://example.slack.com`; empty until Matt sets it.
     pub workspace_url: String,
     /// The Devin organization's ID, such as `org-abc123`; None until Matt sets it.
     pub devin_org: Option<String>,

@@ -14,7 +14,7 @@ fn get_settings_prints_the_defaults_before_any_save() {
         serde_json::from_str::<serde_json::Value>(&rotom.ok(&["get-settings"])).unwrap(),
         json!({
             "poll_minutes": 10,
-            "workspace_url": "https://example.slack.com",
+            "workspace_url": "",
             "devin_org": "",
             "ai": "Claude Code",
             "judge_model": "",

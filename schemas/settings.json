@@ -14,10 +14,10 @@
     },
     "workspace_url": {
       "title": "Slack workspace",
-      "description": "The address of the Slack workspace your Slack session in the Keychain belongs to, such as https://example.slack.com.",
+      "description": "The address of the Slack workspace your Slack session in the Keychain belongs to, such as https://example.slack.com. Rotom reads no Slack until you set it.",
       "type": "string",
-      "pattern": "^https://[a-z0-9-]+(\\.enterprise)?\\.slack\\.com/?$",
-      "default": "https://example.slack.com"
+      "pattern": "^(https://[a-z0-9-]+(\\.enterprise)?\\.slack\\.com/?)?$",
+      "default": ""
     },
     "devin_org": {
       "title": "Devin organization",

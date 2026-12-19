@@ -42,6 +42,19 @@ impl From<Error> for String {
     }
 }
 
+/// The address Slack's API is under: the workspace's, or in a debug build the URL
+/// `test_variable` holds. An unset workspace is refused rather than guessed.
+fn api_base(workspace_url: &str, test_variable: &str) -> crate::Result<String> {
+    let base = http::base_url(workspace_url, test_variable);
+    if base.is_empty() {
+        return Err(NO_WORKSPACE.into());
+    }
+    Ok(base)
+}
+
+/// Why Rotom reads no Slack before Matt sets the workspace.
+pub const NO_WORKSPACE: &str = "Set your Slack workspace's address, such as https://example.slack.com, in Rotom's settings (Slack workspace)";
+
 /// A signed-in Slack session. It has no Debug, so the token can't reach a log by accident.
 pub struct Slack {
     base: String,
@@ -51,7 +64,8 @@ pub struct Slack {
 }
 
 impl Slack {
-    /// The session in the Keychain, or None when the token or the cookie is missing.
+    /// The session in the Keychain, or None when the token or the cookie is missing. It fails
+    /// when the workspace's address isn't set.
     pub fn from_keychain(settings: &Settings) -> crate::Result<Option<Slack>> {
         let token = secrets::read(secrets::SLACK_TOKEN)?;
         let cookie = secrets::read(secrets::SLACK_COOKIE)?;
@@ -59,7 +73,7 @@ impl Slack {
             return Ok(None);
         };
         Ok(Some(Slack {
-            base: http::base_url(&settings.workspace_url, "ROTOM_TEST_SLACK_URL"),
+            base: api_base(&settings.workspace_url, "ROTOM_TEST_SLACK_URL")?,
             token,
             cookie,
             agent: http::agent(),
@@ -107,5 +121,20 @@ impl Slack {
         } else {
             Err(Error::Failed(format!("Slack refused {method}: {error}")))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unset_workspace_is_refused_and_a_set_one_loses_its_slash() {
+        let unset = "ROTOM_TEST_VARIABLE_NEVER_SET";
+        assert_eq!(api_base("", unset).unwrap_err(), NO_WORKSPACE);
+        assert_eq!(
+            api_base("https://example.slack.com/", unset).unwrap(),
+            "https://example.slack.com"
+        );
     }
 }
