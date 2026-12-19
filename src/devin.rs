@@ -36,6 +36,8 @@ const API: &str = "https://api.devin.ai";
 /// first, since their descriptions hold its ID.
 const GH_LIMIT: &str = "30";
 const GH_TIME_LIMIT: Duration = Duration::from_secs(60);
+/// The GitHub login of Devin's app, which opens Devin's pull requests.
+const DEVIN_APP: &str = "devin-ai-integration[bot]";
 /// How long a read of a session's page in Chrome stands before Rotom reads it again.
 const PAGE_AGAIN_AFTER: SignedDuration = SignedDuration::from_hours(1);
 
@@ -221,12 +223,18 @@ fn page_reads(state: &Path) -> BTreeMap<String, Value> {
         .unwrap_or_default()
 }
 
-/// The pull requests GitHub's search finds with `session`'s exact URL in their description,
-/// through Matt's `gh` login.
+/// The pull requests GitHub's search finds that Devin's app opened for `session`, through Matt's
+/// `gh` login.
 fn github(session: &str) -> crate::Result<Vec<String>> {
     let ended = child::run(
         Command::new("gh").args([
-            "search", "prs", session, "--json", "url,body", "--limit", GH_LIMIT,
+            "search",
+            "prs",
+            session,
+            "--json",
+            "url,body,author",
+            "--limit",
+            GH_LIMIT,
         ]),
         GH_TIME_LIMIT,
         true,
@@ -243,7 +251,12 @@ fn github(session: &str) -> crate::Result<Vec<String>> {
         let (Some(url), Some(body)) = (pr["url"].as_str(), pr["body"].as_str()) else {
             continue;
         };
-        if opened_by_session(body, session) && !prs.iter().any(|known| known == url) {
+        // Anyone can copy Devin's line into a pull request of their own; only Devin's app opens
+        // its pull requests, under a name GitHub keeps for that app.
+        if pr["author"]["login"] == DEVIN_APP
+            && opened_by_session(body, session)
+            && !prs.iter().any(|known| known == url)
+        {
             prs.push(url.to_owned());
         }
     }

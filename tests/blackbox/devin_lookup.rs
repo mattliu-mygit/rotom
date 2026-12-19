@@ -16,6 +16,7 @@ use crate::fake_slack::{self, FakeSlack, TEAM};
 const SESSION: &str = "0123456789abcdef0123456789abcdef";
 const PR_7: &str = "https://github.com/example-org/widgets/pull/7";
 const PR_8: &str = "https://github.com/example-org/widgets/pull/8";
+const DEVIN_APP: &str = "devin-ai-integration[bot]";
 /// An enterprise deployment's Devin address, made up.
 const ENTERPRISE: &str = "https://example.devinenterprise.com";
 
@@ -88,9 +89,10 @@ fn gh_finds_the_pr_whose_description_holds_the_exact_session_url() {
     rotom.gh_answer(
         SESSION,
         json!([
-            {"url": PR_8, "body": format!("Follows up on https://app.devin.ai/sessions/{SESSION}0 and {SESSION}")},
-            {"url": PR_8, "body": format!("A teammate's follow-up to https://app.devin.ai/sessions/{SESSION}")},
-            {"url": PR_7, "body": format!("Fixes it.\n\nLink to Devin session: https://app.devin.ai/sessions/{SESSION}\nRequested by: Matt")},
+            {"url": PR_8, "author": {"login": DEVIN_APP}, "body": format!("Follows up on https://app.devin.ai/sessions/{SESSION}0 and {SESSION}")},
+            {"url": PR_8, "author": {"login": DEVIN_APP}, "body": format!("A teammate's follow-up to https://app.devin.ai/sessions/{SESSION}")},
+            {"url": "https://github.com/stranger/unrelated/pull/1", "author": {"login": "stranger"}, "body": format!("Link to Devin session: https://app.devin.ai/sessions/{SESSION}")},
+            {"url": PR_7, "author": {"login": DEVIN_APP}, "body": format!("Fixes it.\n\nLink to Devin session: https://app.devin.ai/sessions/{SESSION}\nRequested by: Matt")},
         ]),
     );
     assert_eq!(rotom.poll_once()["added"], 1);
@@ -103,7 +105,9 @@ fn gh_finds_the_pr_whose_description_holds_the_exact_session_url() {
     assert_eq!(devin.calls().len(), 1);
     assert_eq!(
         rotom.gh_calls(),
-        [format!("search prs {SESSION} --json url,body --limit 30")]
+        [format!(
+            "search prs {SESSION} --json url,body,author --limit 30"
+        )]
     );
     // GitHub found it, so Rotom never started Cua.
     assert!(rotom.cua_calls().is_empty());
@@ -115,8 +119,8 @@ fn gh_accepts_the_exact_session_url_on_an_enterprise_host() {
     rotom.gh_answer(
         SESSION,
         json!([
-            {"url": PR_8, "body": format!("Copied from https://evil.example/sessions/{SESSION}")},
-            {"url": PR_7, "body": format!("Fixes it.\n\nLink to Devin session: {ENTERPRISE}/sessions/{SESSION}\nRequested by: Matt")},
+            {"url": PR_8, "author": {"login": DEVIN_APP}, "body": format!("Copied from https://evil.example/sessions/{SESSION}")},
+            {"url": PR_7, "author": {"login": DEVIN_APP}, "body": format!("Fixes it.\n\nLink to Devin session: {ENTERPRISE}/sessions/{SESSION}\nRequested by: Matt")},
         ]),
     );
     rotom.poll_once();
@@ -167,7 +171,7 @@ fn gh_finding_a_stack_for_a_session_swaps_in_all_of_it_oldest_first_without_chro
     let body = format!("Link to Devin session: https://app.devin.ai/sessions/{SESSION}");
     rotom.gh_answer(
         SESSION,
-        json!([{"url": PR_8, "body": body}, {"url": PR_7, "body": body}, {"url": PR_8, "body": body}]),
+        json!([{"url": PR_8, "author": {"login": DEVIN_APP}, "body": body}, {"url": PR_7, "author": {"login": DEVIN_APP}, "body": body}, {"url": PR_8, "author": {"login": DEVIN_APP}, "body": body}]),
     );
     rotom.poll_once();
     let row = row(&rotom);
