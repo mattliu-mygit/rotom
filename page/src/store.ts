@@ -77,6 +77,9 @@ export function createPageStore(link: HostLink) {
   // at its next flush, so a click right after typing reads what was typed.
   let route = "/";
   const typed = { edits: {} as Record<string, string>, notes: {} as Record<string, string>, guidance: {} as Record<string, string>, composer: "" };
+  // The saved draft each edit started from, or was last saved as, by task ID: once the task's
+  // saved draft moves another way, such as a Redraft from Prompting Time's row, the edit is over.
+  const editedFrom: Record<string, string | null> = {};
   let started = 0;
   const shown = { tasks: 0, log: 0, task: 0, request: 0 };
   const newest = (kind: keyof typeof shown, number: number) => {
@@ -199,13 +202,21 @@ export function createPageStore(link: HostLink) {
     return outcome.state === "done";
   }
 
+  /** The page's edit of task id's draft, whose saved text is `saved`, while it is an edit of that
+   * draft; undefined without one, or once the saved draft moved another way. */
+  function editOf(id: string, saved: string | null): string | undefined {
+    const text = state.edits[id];
+    return text !== undefined && editedFrom[id] === saved ? text : undefined;
+  }
+
   /** The draft of task id as shown: as edited on the page, else as saved. */
   function draftOf(id: string, saved: string | null): string {
-    return state.edits[id] ?? saved ?? "";
+    return editOf(id, saved) ?? saved ?? "";
   }
 
   function forget(kind: "edits" | "notes" | "guidance", id: string) {
     delete typed[kind][id];
+    if (kind === "edits") delete editedFrom[id];
     setState((s) => {
       delete s[kind][id];
     });
@@ -217,7 +228,7 @@ export function createPageStore(link: HostLink) {
    * Rotom refuses a blank draft: Send and Redraft then use the saved draft. Returns whether it
    * saved, or had nothing to save. */
   async function saveDraft(id: string, saved: string | null): Promise<boolean> {
-    const text = typed.edits[id];
+    const text = editedFrom[id] === saved ? typed.edits[id] : undefined;
     if (text === undefined || text.trim() === "" || text === saved) return true;
     // "--" ends the options, so a draft starting with "-" is still the draft.
     return act("edit-draft", id, ["--", text]);
@@ -228,9 +239,11 @@ export function createPageStore(link: HostLink) {
     open,
     act,
     draftOf,
+    editOf,
     saveDraft,
-    /** Keeps the page's edit of task id's draft until it is saved. */
-    edit: (id: string, text: string) => {
+    /** Keeps the page's edit of task id's draft, whose saved text is `saved`, until it is saved. */
+    edit: (id: string, text: string, saved: string | null) => {
+      if (typed.edits[id] === undefined || editedFrom[id] !== saved) editedFrom[id] = saved;
       typed.edits[id] = text;
       setState((s) => {
         s.edits[id] = text;

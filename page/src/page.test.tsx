@@ -321,6 +321,37 @@ describe("replies", () => {
     await waitFor(() => expect(calls).toEqual(["edit-draft Edited", "send", "send", "send"]));
   });
 
+  it("drops a saved edit once the draft is redrafted another way, so Send doesn't write it back", async () => {
+    const fake = rotom([{ ...draftedPing }]);
+    const calls: string[] = [];
+    const { host, container } = renderWithFakeHost({
+      actions: {
+        ...fake.actions,
+        "edit-draft": (args) => {
+          calls.push(`edit-draft ${args[3]}`);
+          fake.tasks[0] = { ...fake.tasks[0], draft: args[3] };
+          return "Saved the draft; Slack is unchanged.\n";
+        },
+        send: () => (calls.push("send"), "Replied in a DM.\n"),
+      },
+      confirmActions: ["send"],
+      confirm: () => true,
+      openOnReady: `/tasks/${draftedPing.id}`,
+    });
+    const box = (await within(container).findByRole("textbox", { name: "Draft reply" })) as HTMLTextAreaElement;
+    fireEvent.input(box, { target: { value: "My saved edit" } });
+    fireEvent.click(await within(container).findByRole("button", { name: "Save" }));
+    await within(container).findByText("Saved the draft; Slack is unchanged.");
+
+    // A Redraft from Prompting Time's row writes a new draft; the page reads it.
+    fake.tasks[0] = { ...fake.tasks[0], draft: "The agent's new draft" };
+    host.send({ type: "changed", files: [`tasks/${draftedPing.id}.json`] });
+    await waitFor(() => expect(box.value).toBe("The agent's new draft"));
+    expect(container.textContent).not.toContain("You have unsaved changes");
+    fireEvent.click(within(container).getByRole("button", { name: "Send…" }));
+    await waitFor(() => expect(calls).toEqual(["edit-draft My saved edit", "send"]));
+  });
+
   it("redrafts from the saved draft when the draft box is cleared, without saving the blank", async () => {
     const calls: string[] = [];
     const { container } = renderWithFakeHost({

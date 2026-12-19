@@ -10,7 +10,7 @@ export function Draft(props: { task: TaskView; store: PageStore }) {
   const id = () => props.task.id;
   const text = () => props.store.draftOf(id(), props.task.draft);
   const edited = () => {
-    const edit = props.store.state.edits[id()];
+    const edit = props.store.editOf(id(), props.task.draft);
     return edit !== undefined && edit !== props.task.draft;
   };
   const busy = () => props.store.state.outcomes[id()]?.state === "running";
@@ -18,7 +18,7 @@ export function Draft(props: { task: TaskView; store: PageStore }) {
   return (
     <section class="r-draft" aria-labelledby="draft">
       <h2 id="draft">Draft reply</h2>
-      <Textarea label="Draft reply" grow rows={4} value={text()} disabled={busy()} onInput={(event) => props.store.edit(id(), event.currentTarget.value)} />
+      <Textarea label="Draft reply" grow rows={4} value={text()} disabled={busy()} onInput={(event) => props.store.edit(id(), event.currentTarget.value, props.task.draft)} />
       <p class="r-quiet">
         Send posts it as you {where()}, with the last line "sent by Rotom AI".{edited() ? " You have unsaved changes." : ""}
       </p>
