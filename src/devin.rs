@@ -230,16 +230,19 @@ fn page_reads(state: &Path) -> BTreeMap<String, Value> {
 /// `gh` login.
 fn github(session: &str) -> crate::Result<Vec<String>> {
     let ended = child::run(
+        // The session ID comes from a Slack message, so it goes last, after "--", where gh
+        // takes it as the query even when it looks like a flag.
         Command::new("gh").args([
             "search",
             "prs",
-            session,
             "--app",
             DEVIN_APP,
             "--json",
             "url,body,author",
             "--limit",
             GH_LIMIT,
+            "--",
+            session,
         ]),
         GH_TIME_LIMIT,
         true,

@@ -44,7 +44,8 @@ pub fn links(text: &str) -> Vec<Link> {
         from = id_end;
         let host = devin_host::ending(&text[..at]);
         let session = text[after_path..id_end].trim_start_matches("devin-");
-        if !devin_host::is_devin(host) || session.is_empty() {
+        // Devin's IDs are hex; one starting with `-` would read as a flag where a command takes it.
+        if !devin_host::is_devin(host) || session.is_empty() || session.starts_with('-') {
             continue;
         }
         let host_at = at - host.len();
@@ -218,6 +219,11 @@ mod tests {
         assert!(links("see https://app.devin.ai/settings and app.devin.ai/sessions/").is_empty());
         assert!(links("app.devin.ai/sessions/é and app.devin.ai/sessions/").is_empty());
         assert!(links("").is_empty());
+        // An ID that would read as a flag where a command takes it, such as gh's --web.
+        assert!(
+            links("https://app.devin.ai/sessions/--web and app.devin.ai/sessions/devin---web")
+                .is_empty()
+        );
     }
 
     #[test]

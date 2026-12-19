@@ -115,7 +115,7 @@ fn gh_finds_the_pr_whose_description_holds_the_exact_session_url() {
     assert_eq!(
         rotom.gh_calls(),
         [format!(
-            "search prs {SESSION} --app devin-ai-integration --json url,body,author --limit 30"
+            "search prs --app devin-ai-integration --json url,body,author --limit 30 -- {SESSION}"
         )]
     );
     // GitHub found it, so Rotom never started Cua.

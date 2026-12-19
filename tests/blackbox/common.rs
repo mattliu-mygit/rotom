@@ -500,7 +500,8 @@ fn fake_tools(root: &Path) {
             format!(
                 "fake='{}'\n\
                  echo \"$*\" >> \"$fake/calls\"\n\
-                 if [ -f \"$fake/$3.json\" ]; then cat \"$fake/$3.json\"; else echo '[]'; fi",
+                 for query in \"$@\"; do :; done\n\
+                 if [ -f \"$fake/$query.json\" ]; then cat \"$fake/$query.json\"; else echo '[]'; fi",
                 gh.display()
             ),
         ),
