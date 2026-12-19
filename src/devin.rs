@@ -145,8 +145,8 @@ impl<'a> Lookup<'a> {
                 Ok(browser) => Some(Ok(browser)),
                 Err(StartError::Busy) => {
                     return Err(
-                        "Devin's page in Chrome: Rotom's Chrome is busy with Sign in \
-                         to Devin; a later poll reads it"
+                        "Devin's page in Chrome: Rotom's Chrome is busy with another \
+                         Devin lookup or Sign in to Devin; a later poll reads it"
                             .into(),
                     );
                 }

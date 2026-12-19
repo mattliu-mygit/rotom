@@ -172,11 +172,18 @@ fn pings(
     // The task IDs of every ping the views listed, also those past `room`, and whether Rotom read
     // each view to its end, in the order of `views`.
     let mut listed = HashSet::new();
+    let mut read_threads = HashSet::new();
     let mut complete = [false; 2];
     for ((view, unread), complete) in views.into_iter().zip(&mut complete) {
         let added = unread(slack).map_err(|error| (0, error)).and_then(|found| {
             *complete = found.complete;
             listed.extend(found.pings.iter().map(task_id));
+            read_threads.extend(
+                found
+                    .read_threads
+                    .iter()
+                    .map(|(channel, thread_ts)| tasks::thread_id(channel, thread_ts)),
+            );
             add_pings(
                 state,
                 settings,
@@ -207,7 +214,7 @@ fn pings(
         report.added += added;
     }
     let [activity, threads] = complete;
-    if let Err(error) = close_read(state, &listed, activity, threads, started) {
+    if let Err(error) = close_read(state, &listed, &read_threads, activity, threads, started) {
         problems.push(error);
     }
     let path = state.join(state::SLACK_PINGS_PROBLEM);
@@ -298,10 +305,12 @@ fn moves(ping: &slack::Ping, old: &Task) -> bool {
 
 /// Moves each open ping missing from `listed` to Done as read in Slack, and logs it, when Rotom
 /// read every view that could list it to the end: Activity for any ping, and Threads too for a
-/// thread's (`activity`, `threads`).
+/// thread's (`activity`, `threads`); and a thread's ping the Threads view showed read
+/// (`read_threads`), however far Rotom read it.
 fn close_read(
     state: &Path,
     listed: &HashSet<String>,
+    read_threads: &HashSet<String>,
     activity: bool,
     threads: bool,
     now: Timestamp,
@@ -311,11 +320,8 @@ fn close_read(
             Some(Reason::Thread) => activity && threads,
             _ => activity,
         };
-        if task.kind != Kind::Ping
-            || crate::draft::acting_state(&task) != State::Open
-            || !read_whole
-            || listed.contains(&task.id)
-        {
+        let read = (read_whole && !listed.contains(&task.id)) || read_threads.contains(&task.id);
+        if task.kind != Kind::Ping || crate::draft::acting_state(&task) != State::Open || !read {
             continue;
         }
         task.state = State::Done;

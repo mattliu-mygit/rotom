@@ -47,6 +47,7 @@ pub fn unread(slack: &Slack) -> Result<Unread, Error> {
                 return Ok(Unread {
                     pings,
                     complete: true,
+                    read_threads: Vec::new(),
                 });
             }
             Some(next) if next != cursor => cursor = next.to_owned(),
@@ -56,6 +57,7 @@ pub fn unread(slack: &Slack) -> Result<Unread, Error> {
     Ok(Unread {
         pings,
         complete: false,
+        read_threads: Vec::new(),
     })
 }
 

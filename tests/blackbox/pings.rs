@@ -472,22 +472,18 @@ fn a_ping_stays_open_while_a_view_that_could_list_it_fails() {
     slack.read(&mention);
     slack.read_thread(&parent);
 
-    // Without the Activity view, neither could be ruled out.
+    // Without the Activity view, the mention can't be ruled out; the Threads view showing the
+    // thread read is enough for the thread.
     slack.fail("activity.feed", Some("ratelimited"));
     assert!(rotom.poll_once()["error"].is_string());
     assert_eq!(row(&rotom, &mention_id)["group"], "pings");
-    assert_eq!(row(&rotom, &thread)["group"], "pings");
+    assert_eq!(row(&rotom, &thread)["group"], "done");
 
-    // Without the Threads view, only the mention can: the Threads view never lists it.
+    // Without the Threads view, the mention can: the Threads view never lists it.
     slack.fail("activity.feed", None);
     slack.fail("subscriptions.thread.getView", Some("ratelimited"));
     assert!(rotom.poll_once()["error"].is_string());
     assert_eq!(row(&rotom, &mention_id)["group"], "done");
-    assert_eq!(row(&rotom, &thread)["group"], "pings");
-
-    slack.fail("subscriptions.thread.getView", None);
-    rotom.poll_once();
-    assert_eq!(row(&rotom, &thread)["group"], "done");
 }
 
 #[test]
@@ -498,10 +494,15 @@ fn a_ping_stays_open_while_a_view_that_could_list_it_runs_past_its_page_limit() 
     let parent = slack.post(&TEAM, 1, "my question");
     slack.reply_as(OTHER, &TEAM, &parent, "an answer");
     slack.follow(&TEAM, &parent, false);
-    assert_eq!(rotom.poll_once()["added"], 2);
-    let (mention_id, thread) = (
+    // A thread whose newest reply is older than the 50 threads below.
+    let deep = slack.post(&TEAM, 400, "an older question");
+    slack.reply_at(OTHER, &TEAM, &deep, 300, "an older answer");
+    slack.follow(&TEAM, &deep, false);
+    assert_eq!(rotom.poll_once()["added"], 3);
+    let (mention_id, thread, deep_id) = (
         id("ping", TEAM.id, &mention),
         id("thread", TEAM.id, &parent),
+        id("thread", TEAM.id, &deep),
     );
     slack.read(&mention);
     slack.read_thread(&parent);
@@ -519,10 +520,14 @@ fn a_ping_stays_open_while_a_view_that_could_list_it_runs_past_its_page_limit() 
     assert!(poll.get("error").is_none(), "{poll}");
     assert_eq!(slack.calls("activity.feed").len(), pages + 4);
     assert_eq!(row(&rotom, &mention_id)["group"], "pings");
-    assert_eq!(row(&rotom, &thread)["group"], "pings");
+    // The Threads view showed the thread read, which is enough for a thread's ping.
+    assert_eq!(row(&rotom, &thread)["group"], "done");
+    assert_eq!(row(&rotom, &deep_id)["group"], "pings");
 
-    // 51 followed threads, all read: more than the Threads view's 5 pages of 10.
+    // 50 more followed threads, all read, push the older thread past the Threads view's 5 pages
+    // of 10, so Rotom never sees it read.
     slack.read(junk);
+    slack.read_thread(&deep);
     for minute in 0..50 {
         let old = slack.post_as(THIRD, &TEAM, 100 + minute, "an old thread");
         slack.follow(&TEAM, &old, true);
@@ -531,7 +536,7 @@ fn a_ping_stays_open_while_a_view_that_could_list_it_runs_past_its_page_limit() 
     rotom.poll_once();
     assert_eq!(slack.calls("subscriptions.thread.getView").len(), pages + 5);
     assert_eq!(row(&rotom, &mention_id)["group"], "done");
-    assert_eq!(row(&rotom, &thread)["group"], "pings");
+    assert_eq!(row(&rotom, &deep_id)["group"], "pings");
 }
 
 #[test]

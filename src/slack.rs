@@ -36,6 +36,9 @@ pub struct Unread {
     /// Whether Rotom read the view to its end. False when it stopped at its page limit, or at a
     /// cursor that didn't move, so a ping missing from `pings` may still be unread in Slack.
     pub complete: bool,
+    /// The followed threads the view showed read, as `(channel, thread_ts)`: read in Slack
+    /// however far Rotom got through the view. The Activity view lists no read items.
+    pub read_threads: Vec<(String, String)>,
 }
 
 /// The address of the message `ts` in `channel`, built the way Slack builds its permalinks:

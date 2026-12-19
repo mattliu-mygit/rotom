@@ -144,7 +144,7 @@ const CLEANUP_LIMIT: Duration = Duration::from_secs(2);
 
 /// Why Rotom couldn't start a daemon.
 pub enum StartError {
-    /// Another Rotom process holds the daemon, such as Sign in to Devin during a poll.
+    /// Another Rotom process holds the daemon: a poll's or a Reply's Devin lookup, or Sign in to Devin.
     Busy,
     Failed(String),
 }

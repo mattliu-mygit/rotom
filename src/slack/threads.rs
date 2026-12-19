@@ -17,14 +17,15 @@ use crate::tasks::Reason;
 /// Threads per page, as Slack's web client asks.
 const PAGE_SIZE: &str = "10";
 /// At most this many pages per poll, newest reply first. The view lists read threads too, so
-/// Matt following more than 50 threads stops it here, and then the poll moves no thread ping to
-/// Done as read in Slack. Raise it if thread pings stay in Pings after Matt reads them.
+/// Matt following more than 50 threads stops it here; a thread ping it showed read still moves to
+/// Done, but one past the limit stays until a poll reaches it.
 const MAX_PAGES: usize = 5;
 
 /// The followed threads with unread replies, newest reply first, and whether Rotom read every
 /// followed thread.
 pub fn unread(slack: &Slack) -> Result<Unread, Error> {
     let mut pings = Vec::new();
+    let mut read_threads = Vec::new();
     let mut current = String::new();
     for _ in 0..MAX_PAGES {
         let mut params = vec![
@@ -37,6 +38,7 @@ pub fn unread(slack: &Slack) -> Result<Unread, Error> {
         }
         let answer = slack.call("subscriptions.thread.getView", &params)?;
         pings.extend(page(&answer));
+        read_threads.extend(read_on(&answer));
         let last = answer["threads"]
             .as_array()
             .and_then(|threads| threads.last())
@@ -45,6 +47,7 @@ pub fn unread(slack: &Slack) -> Result<Unread, Error> {
             return Ok(Unread {
                 pings,
                 complete: true,
+                read_threads,
             });
         }
         // A cursor that doesn't move older would serve the same page again.
@@ -58,7 +61,28 @@ pub fn unread(slack: &Slack) -> Result<Unread, Error> {
     Ok(Unread {
         pings,
         complete: false,
+        read_threads,
     })
+}
+
+/// The followed threads one page of the answer shows read up to their newest reply, as
+/// `(channel, thread_ts)`.
+fn read_on(answer: &Value) -> Vec<(String, String)> {
+    answer["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|thread| &thread["root_msg"])
+        .filter(|root| root["subscribed"] != false)
+        .filter_map(|root| {
+            let (latest, last_read) = (ts(&root["latest_reply"])?, ts(&root["last_read"])?);
+            (ts_order(&latest) <= ts_order(&last_read)).then_some(())?;
+            Some((
+                id(&root["channel"])?,
+                ts(&root["thread_ts"]).or_else(|| ts(&root["ts"]))?,
+            ))
+        })
+        .collect()
 }
 
 /// The threads with unread replies on one page of the answer.
@@ -99,6 +123,15 @@ mod tests {
     /// every ID and time is made up.
     const FIXTURE: &str =
         include_str!("../../tests/fixtures/slack/subscriptions.thread.getView.json");
+
+    #[test]
+    fn followed_threads_read_to_their_newest_reply_are_read() {
+        let answer: Value = serde_json::from_str(FIXTURE).unwrap();
+        assert_eq!(
+            read_on(&answer),
+            [("C0000000002".to_owned(), "1700000400.000100".to_owned())]
+        );
+    }
 
     #[test]
     fn only_followed_threads_with_unread_replies_become_pings() {

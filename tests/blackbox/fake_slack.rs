@@ -131,6 +131,18 @@ impl FakeSlack {
         self.add(ME, place, 0, Some(thread_ts.to_owned()), text)
     }
 
+    /// Replies as `user` in the thread under `thread_ts`, `minutes_ago` minutes ago.
+    pub fn reply_at(
+        &self,
+        user: &'static str,
+        place: &Place,
+        thread_ts: &str,
+        minutes_ago: u64,
+        text: &str,
+    ) -> String {
+        self.add(user, place, minutes_ago, Some(thread_ts.to_owned()), text)
+    }
+
     /// Replies as `user` in the thread under `thread_ts`.
     pub fn reply_as(
         &self,
