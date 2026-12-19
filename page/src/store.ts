@@ -213,11 +213,12 @@ export function createPageStore(link: HostLink) {
 
   /** Saves the page's edit of task id's draft, whose saved text is `saved`, with edit-draft, which
    * changes only Rotom's task file. The edit stays on the page, so the text doesn't jump back while
-   * the task is read again; once read, it equals the saved draft. Returns whether it saved, or had
-   * nothing to save. */
+   * the task is read again; once read, it equals the saved draft. A blank edit isn't saved, since
+   * Rotom refuses a blank draft: Send and Redraft then use the saved draft. Returns whether it
+   * saved, or had nothing to save. */
   async function saveDraft(id: string, saved: string | null): Promise<boolean> {
     const text = typed.edits[id];
-    if (text === undefined || text === saved) return true;
+    if (text === undefined || text.trim() === "" || text === saved) return true;
     // "--" ends the options, so a draft starting with "-" is still the draft.
     return act("edit-draft", id, ["--", text]);
   }
@@ -242,15 +243,16 @@ export function createPageStore(link: HostLink) {
         s.notes[id] = text;
       });
     },
-    /** Saves an unsaved edit, then sends the draft as saved, after Prompting Time's confirmation. */
+    /** Saves an unsaved edit, then sends the draft as saved, after Prompting Time's confirmation.
+     * Once sent, the edit goes, so a later draft in the same thread or DM shows as drafted. */
     sendDraft: async (id: string, saved: string | null) => {
-      if (await saveDraft(id, saved)) await act("send", id);
+      if ((await saveDraft(id, saved)) && (await act("send", id))) forget("edits", id);
     },
     /** Saves an unsaved edit, so the agent redrafts from it, then drafts task id's reply again,
-     * following the note typed for it. A cleared box isn't saved, since Rotom refuses a blank draft; the
-     * agent then redrafts from the saved draft. */
+     * following the note typed for it. A cleared box isn't saved, so the agent redrafts from the saved
+     * draft. */
     redraft: async (id: string, saved: string | null) => {
-      if (typed.edits[id]?.trim() !== "" && !(await saveDraft(id, saved))) return;
+      if (!(await saveDraft(id, saved))) return;
       const note = (typed.notes[id] ?? "").trim();
       const done = await act("redraft", id, note ? ["--note", note] : []);
       if (done) {

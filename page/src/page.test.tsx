@@ -290,6 +290,37 @@ describe("replies", () => {
     expect(calls).toEqual(["edit-draft My unsaved edit", "redraft"]);
   });
 
+  it("drops the edit once sent, and a digest row's Send skips a cleared box", async () => {
+    const calls: string[] = [];
+    const { container } = renderWithFakeHost({
+      actions: {
+        ...rotom([draftedPing]).actions,
+        "edit-draft": (args) => (calls.push(`edit-draft ${args[3]}`), "Saved the draft; Slack is unchanged.\n"),
+        send: () => (calls.push("send"), "Replied in a DM.\n"),
+      },
+      confirmActions: ["send"],
+      confirm: () => true,
+      openOnReady: `/tasks/${draftedPing.id}`,
+    });
+    const box = await within(container).findByRole("textbox", { name: "Draft reply" });
+    fireEvent.input(box, { target: { value: "Edited" } });
+    fireEvent.click(within(container).getByRole("button", { name: "Send…" }));
+    await within(container).findByText("Replied in a DM.");
+    expect(calls).toEqual(["edit-draft Edited", "send"]);
+
+    // The same DM's next draft isn't overwritten by the sent edit, and a cleared box isn't saved.
+    fireEvent.click(within(container).getByRole("button", { name: "Digest" }));
+    await within(container).findByText(draftedPing.row.title);
+    fireEvent.click(within(container).getByRole("button", { name: "Send…" }));
+    await waitFor(() => expect(calls).toEqual(["edit-draft Edited", "send", "send"]));
+    fireEvent.click(within(container).getByRole("button", { name: new RegExp(draftedPing.row.title.replace(/[()]/g, "\\$&")) }));
+    fireEvent.input(await within(container).findByRole("textbox", { name: "Draft reply" }), { target: { value: "  " } });
+    fireEvent.click(within(container).getByRole("button", { name: "Digest" }));
+    await within(container).findByText(draftedPing.row.title);
+    fireEvent.click(within(container).getByRole("button", { name: "Send…" }));
+    await waitFor(() => expect(calls).toEqual(["edit-draft Edited", "send", "send", "send"]));
+  });
+
   it("redrafts from the saved draft when the draft box is cleared, without saving the blank", async () => {
     const calls: string[] = [];
     const { container } = renderWithFakeHost({
