@@ -544,3 +544,29 @@ fn a_ping_left_drafting_by_a_killed_process_offers_reply_again_after_fifteen_min
     rotom.ok(&["reply", "--item", &id]);
     assert_eq!(task(&rotom, &id)["state"], "ready");
 }
+
+#[test]
+fn the_reply_rotom_sent_in_a_followed_thread_doesnt_bring_the_thread_back() {
+    let World { rotom, slack, .. } = world();
+    let parent = slack.post_as(OTHER, &TEAM, 3, "who can look at the flaky test?");
+    slack.reply_as(OTHER, &TEAM, &parent, "anyone?");
+    slack.follow(&TEAM, &parent, false);
+    rotom.poll_once();
+    let id = format!("thread-{}-{}", TEAM.id, parent.replace('.', "-"));
+    assert_eq!(task(&rotom, &id)["state"], "open");
+
+    rotom.answer_draft("I'll take it.");
+    rotom.ok(&["reply", "--item", &id]);
+    let (_, fingerprint) = print(&rotom, &id);
+    rotom.ok(&["send", "--item", &id, "--expect", &fingerprint]);
+    assert_eq!(task(&rotom, &id)["state"], "done");
+
+    // Slack still lists the thread, its newest reply the one Rotom sent as Matt.
+    rotom.poll_once();
+    assert_eq!(task(&rotom, &id)["state"], "done");
+
+    // Someone answering after it brings the thread back.
+    slack.reply_as(OTHER, &TEAM, &parent, "thanks!");
+    rotom.poll_once();
+    assert_eq!(task(&rotom, &id)["state"], "open");
+}
