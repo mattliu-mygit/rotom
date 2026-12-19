@@ -1,12 +1,15 @@
 //! Rotom's tasks, one JSON file each in `<state>/tasks/<id>.json`, which `status` reads into rows.
 //! A task's ID names its message, such as `swap-C0123-1700000000-000100`, so a poll that finds the
-//! same message again sees its task and skips it. A ping's file stays after Done or Skip, so a ping
-//! Slack still lists as unread stays done.
+//! same message again sees its task and skips it. A thread's ping is named by its thread and a
+//! DM's by its conversation, so each has one row: when Slack lists a newer unread message there,
+//! the poll moves the row to that message, and back to Pings if it was done. A ping's file stays
+//! after Done or Skip, so it stays done while Slack lists nothing newer, and a skipped one stays
+//! skipped. An open ping Slack no longer lists as unread is moved to done by the poll.
 //!
-//! `rotom run` and the actions each rewrite a task file whole, without a lock; the poll only
-//! changes `failed` tasks and adds new pings, and the actions only change `ready`, `failed`, and
-//! `open` ones, so the one overlap is a Skip on a failed task while a poll retries it, where the
-//! poll's write can win. Add a lock if that shows up.
+//! `rotom run` and the actions each rewrite a task file whole, without a lock. The poll changes
+//! `failed` tasks and `open` and `done` pings, and the actions change `ready`, `failed`, and `open`
+//! ones, so a Skip on a failed task while a poll retries it, or a Done or Skip on a ping while a
+//! poll updates it, can lose to the poll's write. Add a lock if that shows up.
 
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -43,6 +46,14 @@ pub enum Reason {
     Reaction,
 }
 
+/// Why the poll, not Matt, moved a ping to Done.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Closed {
+    /// Slack stopped listing it as unread: Matt read it in Slack, or resolved it there.
+    ReadInSlack,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -54,7 +65,7 @@ pub enum State {
     Done,
     /// Matt chose Skip; Rotom leaves it alone.
     Skipped,
-    /// A ping waiting in Pings until Matt marks it Done or skips it.
+    /// A ping waiting in Pings until Matt marks it Done or skips it, or reads it in Slack.
     Open,
 }
 
@@ -109,6 +120,9 @@ pub struct Task {
     pub reaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// Why the poll moved this ping to Done; None while it's open, or when Matt moved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<Closed>,
     /// RFC 3339.
     pub created_at: String,
     pub updated_at: String,
@@ -119,15 +133,21 @@ pub fn link_swap_id(channel: &str, ts: &str) -> String {
     format!("swap-{channel}-{}", ts.replace('.', "-"))
 }
 
-/// The ID of the ping for the message `ts` in `channel`.
+/// The ID of the ping for the message `ts` in `channel`: a mention, a keyword, or a reaction.
 pub fn ping_id(channel: &str, ts: &str) -> String {
     format!("ping-{channel}-{}", ts.replace('.', "-"))
 }
 
-/// The ID of the ping for new replies in the thread under `thread_ts`: one per thread, so a thread
-/// Matt marked Done stays done when more replies arrive.
+/// The ID of the ping for new replies in the thread under `thread_ts`: one per thread, which shows
+/// the newest unread reply.
 pub fn thread_id(channel: &str, thread_ts: &str) -> String {
     format!("thread-{channel}-{}", thread_ts.replace('.', "-"))
+}
+
+/// The ID of the ping for new messages in the DM `channel`: one per conversation, which shows the
+/// newest unread message.
+pub fn dm_id(channel: &str) -> String {
+    format!("dm-{channel}")
 }
 
 /// The file of task `id`; refuses an ID that could name a file outside `tasks/`, since IDs arrive

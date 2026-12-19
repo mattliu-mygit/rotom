@@ -30,6 +30,14 @@ pub struct Ping {
     pub reaction: Option<String>,
 }
 
+/// The unread pings one of Slack's views lists, newest first.
+pub struct Unread {
+    pub pings: Vec<Ping>,
+    /// Whether Rotom read the view to its end. False when it stopped at its page limit, or at a
+    /// cursor that didn't move, so a ping missing from `pings` may still be unread in Slack.
+    pub complete: bool,
+}
+
 /// The address of the message `ts` in `channel`, built the way Slack builds its permalinks:
 /// `<workspace>/archives/<channel>/p<ts without its dot>`, with `?thread_ts=<parent>&cid=<channel>`
 /// for a reply. Rotom builds it rather than asking `chat.getPermalink`, which saves a call per
@@ -66,7 +74,7 @@ fn ts(value: &Value) -> Option<String> {
 }
 
 /// A `ts` as numbers to compare, so `1700000000.000100` sorts after `1700000000.000099`.
-fn ts_order(ts: &str) -> Option<(u64, u64)> {
+pub fn ts_order(ts: &str) -> Option<(u64, u64)> {
     let (seconds, fraction) = ts.split_once('.')?;
     Some((seconds.parse().ok()?, fraction.parse().ok()?))
 }

@@ -10,7 +10,7 @@
 
 use serde_json::Value;
 
-use super::{Error, Ping, Slack, id, ts};
+use super::{Error, Ping, Slack, Unread, id, ts};
 use crate::tasks::Reason;
 
 /// The kinds Rotom asks for; the web client asks for these and a few with no message
@@ -22,8 +22,8 @@ const PAGE_SIZE: &str = "50";
 /// At most this many pages per poll, newest first.
 const MAX_PAGES: usize = 4;
 
-/// The unread items of Matt's Activity view, newest first.
-pub fn unread(slack: &Slack) -> Result<Vec<Ping>, Error> {
+/// The unread items of Matt's Activity view, newest first, and whether Rotom read them all.
+pub fn unread(slack: &Slack) -> Result<Unread, Error> {
     let mut pings = Vec::new();
     let mut cursor = String::new();
     for _ in 0..MAX_PAGES {
@@ -43,11 +43,20 @@ pub fn unread(slack: &Slack) -> Result<Vec<Ping>, Error> {
         pings.extend(page(&answer));
         // A cursor that doesn't move would serve the same page again.
         match answer["response_metadata"]["next_cursor"].as_str() {
-            Some(next) if !next.is_empty() && next != cursor => cursor = next.to_owned(),
-            _ => break,
+            None | Some("") => {
+                return Ok(Unread {
+                    pings,
+                    complete: true,
+                });
+            }
+            Some(next) if next != cursor => cursor = next.to_owned(),
+            Some(_) => break,
         }
     }
-    Ok(pings)
+    Ok(Unread {
+        pings,
+        complete: false,
+    })
 }
 
 /// The pings on one page of `activity.feed`'s answer.

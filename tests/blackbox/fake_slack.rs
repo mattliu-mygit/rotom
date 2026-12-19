@@ -238,6 +238,25 @@ impl FakeSlack {
         });
     }
 
+    /// Takes the Activity items whose `feed_ts` is `ts` out of the view, as Slack does once Matt
+    /// reads that message there.
+    pub fn read(&self, ts: &str) {
+        let mut workspace = self.workspace.lock().unwrap();
+        workspace.activity.retain(|item| item["feed_ts"] != ts);
+    }
+
+    /// Marks the followed thread under `thread_ts` read up to its newest reply, as Matt opening it
+    /// in Slack does.
+    pub fn read_thread(&self, thread_ts: &str) {
+        let mut workspace = self.workspace.lock().unwrap();
+        let latest = latest_reply(&workspace, thread_ts);
+        for followed in &mut workspace.followed {
+            if followed.thread_ts == thread_ts {
+                followed.last_read.clone_from(&latest);
+            }
+        }
+    }
+
     /// Answers `method` with Slack's error `error` from now on, such as `unknown_method`; None
     /// answers it again.
     pub fn fail(&self, method: &str, error: Option<&str>) {

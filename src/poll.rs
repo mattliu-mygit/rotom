@@ -8,37 +8,42 @@
 //! from its own start, so Rotom never acts on older messages.
 //!
 //! The pings, after the link swap: each unread item of Slack's Activity view and each followed
-//! thread with unread replies becomes a ping task in Pings, keyed by its message (a thread by its
-//! parent), so a ping Slack lists again is skipped, also after Matt marks it Done. Rotom marks
-//! nothing read in Slack. A failure here is recorded in `slack-pings-problem`, which `status`
+//! thread with unread replies becomes a ping task in Pings, keyed by its message, a thread's by its
+//! parent, and a DM's by its conversation. A ping Slack lists again is skipped, also after Matt
+//! marks it Done, unless a thread or DM has a newer unread message: then its task moves to that
+//! message, and back to Pings from Done, though not from Skip. An open ping Slack no longer lists
+//! moves to Done as read in Slack, once Rotom read every view that could list it to the end. Rotom
+//! marks nothing read in Slack. A failure here is recorded in `slack-pings-problem`, which `status`
 //! shows as a blocker, and never undoes the link swap's tasks or its cursor.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use jiff::{SignedDuration, Timestamp};
+use serde_json::json;
 
 use crate::devin::Devin;
 use crate::settings::Settings;
 use crate::signin::{self, Why};
 use crate::slack::read::{self, Names};
 use crate::slack::{self, Slack, activity, search, threads};
-use crate::tasks::{self, Kind, Link, Reason, Task};
-use crate::{Result, rules, state};
+use crate::tasks::{self, Closed, Kind, Link, Reason, State, Task};
+use crate::{Result, log, rules, state};
 
 /// How far before the cursor a poll keeps messages, for Slack's indexing delay.
 const LOOK_BACK: SignedDuration = SignedDuration::from_hours(1);
 /// How long a failed task is retried at each poll, such as a session whose pull request isn't open
 /// yet, before Rotom leaves it failed.
 const RETRY_FOR: SignedDuration = SignedDuration::from_hours(7 * 24);
-/// At most this many new pings per poll, newest first. Each costs a `conversations.history` or
-/// `conversations.replies` call, which Slack limits to about 50 a minute, plus a name lookup or
-/// two; the rest wait for the next poll, since Slack lists them until Matt reads them. Raise it,
-/// or read texts in batches, if a busy Slack day leaves pings waiting several polls.
+/// At most this many new pings per poll, newest first, counting a thread or DM moved to a newer
+/// message. Each costs a `conversations.history` or `conversations.replies` call, which Slack
+/// limits to about 50 a minute, plus a name lookup or two; the rest wait for the next poll, since
+/// Slack lists them until Matt reads them. Raise it, or read texts in batches, if a busy Slack day
+/// leaves pings waiting several polls.
 const MAX_NEW_PINGS: usize = 50;
 
 /// One of Slack's views that list pings: the unread pings in it, newest first.
-type View = fn(&Slack) -> std::result::Result<Vec<slack::Ping>, slack::Error>;
+type View = fn(&Slack) -> std::result::Result<slack::Unread, slack::Error>;
 
 /// What a poll did.
 pub struct Report {
@@ -99,7 +104,7 @@ fn link_swap(
         let mut task = Task {
             id,
             kind: Kind::LinkSwap,
-            state: tasks::State::Failed,
+            state: State::Failed,
             channel: message.channel,
             channel_label: message.channel_label,
             ts: message.ts,
@@ -118,6 +123,7 @@ fn link_swap(
             from: None,
             text: None,
             reaction: None,
+            closed: None,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -133,8 +139,8 @@ fn link_swap(
 }
 
 /// Adds a ping task for each new ping in the Activity view, then the Threads view, up to
-/// `MAX_NEW_PINGS`. A view that fails is a problem in `report` and in `slack-pings-problem`; the
-/// other view still runs.
+/// `MAX_NEW_PINGS`, then moves the open pings Slack no longer lists to Done. A view that fails is
+/// a problem in `report` and in `slack-pings-problem`; the other view still runs.
 fn pings(
     state: &Path,
     settings: &Settings,
@@ -146,10 +152,22 @@ fn pings(
     let mut names = Names::default();
     let mut room = MAX_NEW_PINGS;
     let mut problems = Vec::new();
-    for (view, unread) in views {
+    // The task IDs of every ping the views listed, also those past `room`, and whether Rotom read
+    // each view to its end, in the order of `views`.
+    let mut listed = HashSet::new();
+    let mut complete = [false; 2];
+    for ((view, unread), complete) in views.into_iter().zip(&mut complete) {
         let added = unread(slack).map_err(|error| (0, error)).and_then(|found| {
+            *complete = found.complete;
+            listed.extend(found.pings.iter().map(task_id));
             add_pings(
-                state, settings, slack, &mut names, found, &mut room, started,
+                state,
+                settings,
+                slack,
+                &mut names,
+                found.pings,
+                &mut room,
+                started,
             )
         });
         let added = match added {
@@ -170,6 +188,10 @@ fn pings(
         };
         report.added += added;
     }
+    let [activity, threads] = complete;
+    if let Err(error) = close_read(state, &listed, activity, threads, started) {
+        problems.push(error);
+    }
     let path = state.join(state::SLACK_PINGS_PROBLEM);
     if problems.is_empty() {
         let _ = std::fs::remove_file(&path);
@@ -182,8 +204,9 @@ fn pings(
     }
 }
 
-/// Writes a ping task for each of `found` that has none yet, while `room` lasts, and returns how
-/// many it wrote; on a failure, how many it wrote before it, and the failure.
+/// Writes a ping task for each of `found` that has none yet, and moves a thread's or DM's task to
+/// a newer message, while `room` lasts. Returns how many tasks it added; on a failure, how many it
+/// added before it, and the failure.
 fn add_pings(
     state: &Path,
     settings: &Settings,
@@ -195,25 +218,84 @@ fn add_pings(
 ) -> std::result::Result<usize, (usize, slack::Error)> {
     let mut added = 0;
     for ping in found {
-        let id = match (&ping.reason, &ping.thread_ts) {
-            (Reason::Thread, Some(thread_ts)) => tasks::thread_id(&ping.channel, thread_ts),
-            _ => tasks::ping_id(&ping.channel, &ping.ts),
+        let id = task_id(&ping);
+        let old = if tasks::exists(state, &id) {
+            // A file Rotom can't read is left as it is.
+            match tasks::read(state, &id) {
+                Ok(old) if moves(&ping, &old) => Some(old),
+                _ => continue,
+            }
+        } else {
+            None
         };
-        if tasks::exists(state, &id) {
-            continue;
-        }
         if *room == 0 {
             break;
         }
-        let task = ping_task(settings, slack, names, id, ping, started)
-            .and_then(|task| tasks::write(state, &task).map_err(slack::Error::Failed));
+        let task = ping_task(settings, slack, names, id, ping, started).and_then(|mut task| {
+            if let Some(old) = &old {
+                task.created_at.clone_from(&old.created_at);
+            }
+            tasks::write(state, &task).map_err(slack::Error::Failed)
+        });
         if let Err(error) = task {
             return Err((added, error));
         }
         *room -= 1;
-        added += 1;
+        if old.is_none() {
+            added += 1;
+        }
     }
     Ok(added)
+}
+
+/// The ID of `ping`'s task: one per thread, one per DM conversation, and else one per message.
+fn task_id(ping: &slack::Ping) -> String {
+    match (ping.reason, &ping.thread_ts) {
+        (Reason::Thread, Some(thread_ts)) => tasks::thread_id(&ping.channel, thread_ts),
+        (Reason::Dm, _) => tasks::dm_id(&ping.channel),
+        _ => tasks::ping_id(&ping.channel, &ping.ts),
+    }
+}
+
+/// Whether `ping` moves its thread's or DM's task `old` to its message: when the message is newer
+/// than the one `old` shows, and `old` is open or done. A skipped task stays as Matt left it.
+fn moves(ping: &slack::Ping, old: &Task) -> bool {
+    matches!(old.state, State::Open | State::Done)
+        && slack::ts_order(&ping.ts) > slack::ts_order(&old.ts)
+}
+
+/// Moves each open ping missing from `listed` to Done as read in Slack, and logs it, when Rotom
+/// read every view that could list it to the end: Activity for any ping, and Threads too for a
+/// thread's (`activity`, `threads`).
+fn close_read(
+    state: &Path,
+    listed: &HashSet<String>,
+    activity: bool,
+    threads: bool,
+    now: Timestamp,
+) -> Result<()> {
+    for mut task in tasks::all(state) {
+        let read_whole = match task.reason {
+            Some(Reason::Thread) => activity && threads,
+            _ => activity,
+        };
+        if task.kind != Kind::Ping
+            || task.state != State::Open
+            || !read_whole
+            || listed.contains(&task.id)
+        {
+            continue;
+        }
+        task.state = State::Done;
+        task.closed = Some(Closed::ReadInSlack);
+        task.updated_at = now.to_string();
+        tasks::write(state, &task)?;
+        log::append(
+            state,
+            json!({"action": "read_in_slack", "task": task.id, "ok": true}),
+        );
+    }
+    Ok(())
 }
 
 /// The task for `ping`, with its message's text and who sent it as Slack has them now.
@@ -238,7 +320,7 @@ fn ping_task(
     Ok(Task {
         id,
         kind: Kind::Ping,
-        state: tasks::State::Open,
+        state: State::Open,
         channel_label: names.place(slack, &ping.channel)?,
         permalink: slack::permalink(
             &settings.workspace_url,
@@ -255,6 +337,7 @@ fn ping_task(
         from,
         text: message.map(|message| message.text),
         reaction: ping.reaction,
+        closed: None,
         created_at: now.clone(),
         updated_at: now,
     })
@@ -296,9 +379,9 @@ fn look_up(task: &mut Task, devin: &Result<Devin>) {
     }
     problems.dedup();
     task.state = if problems.is_empty() {
-        tasks::State::Ready
+        State::Ready
     } else {
-        tasks::State::Failed
+        State::Failed
     };
     task.problem = (!problems.is_empty()).then(|| problems.join("; "));
 }
@@ -311,7 +394,7 @@ fn retry_failed(state: &Path, devin: &Result<Devin>, now: Timestamp) -> Result<(
             .created_at
             .parse::<Timestamp>()
             .is_ok_and(|created| now.duration_since(created) < RETRY_FOR);
-        if task.state != tasks::State::Failed || !recent {
+        if task.state != State::Failed || !recent {
             continue;
         }
         let before = (task.state, task.problem.clone());

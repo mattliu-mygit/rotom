@@ -10,7 +10,8 @@ use crate::tasks::{self, Kind, State};
 use crate::{Result, log, settings, state};
 
 /// `skip --item <id>`: moves a ready or failed task, or an open ping, to Done as skipped, so its
-/// row leaves Needs you or Pings. Slack is left as it is.
+/// row leaves Needs you or Pings, also when a newer message arrives in a skipped thread or DM.
+/// Slack is left as it is.
 pub fn skip(id: &str) -> Result<()> {
     let state = state::dir()?;
     let mut task = tasks::read(&state, id)?;
@@ -26,7 +27,8 @@ pub fn skip(id: &str) -> Result<()> {
 }
 
 /// `done --item <id>`: moves an open ping to Done, as handled. Slack is left as it is, so the
-/// message may still show as unread there; the ping's file keeps it done at the next poll.
+/// message may still show as unread there; the ping's file keeps it done at the next poll, until a
+/// newer message in its thread or DM moves it back to Pings.
 pub fn done(id: &str) -> Result<()> {
     let state = state::dir()?;
     let mut task = tasks::read(&state, id)?;

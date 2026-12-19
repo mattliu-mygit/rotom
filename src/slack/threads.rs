@@ -11,16 +11,19 @@
 
 use serde_json::Value;
 
-use super::{Error, Ping, Slack, id, ts, ts_order};
+use super::{Error, Ping, Slack, Unread, id, ts, ts_order};
 use crate::tasks::Reason;
 
 /// Threads per page, as Slack's web client asks.
 const PAGE_SIZE: &str = "10";
-/// At most this many pages per poll, newest reply first.
+/// At most this many pages per poll, newest reply first. The view lists read threads too, so
+/// Matt following more than 50 threads stops it here, and then the poll moves no thread ping to
+/// Done as read in Slack. Raise it if thread pings stay in Pings after Matt reads them.
 const MAX_PAGES: usize = 5;
 
-/// The followed threads with unread replies, newest reply first.
-pub fn unread(slack: &Slack) -> Result<Vec<Ping>, Error> {
+/// The followed threads with unread replies, newest reply first, and whether Rotom read every
+/// followed thread.
+pub fn unread(slack: &Slack) -> Result<Unread, Error> {
     let mut pings = Vec::new();
     let mut current = String::new();
     for _ in 0..MAX_PAGES {
@@ -39,7 +42,10 @@ pub fn unread(slack: &Slack) -> Result<Vec<Ping>, Error> {
             .and_then(|threads| threads.last())
             .and_then(|thread| ts(&thread["root_msg"]["latest_reply"]));
         if answer["has_more"] != true {
-            break;
+            return Ok(Unread {
+                pings,
+                complete: true,
+            });
         }
         // A cursor that doesn't move older would serve the same page again.
         match last {
@@ -49,7 +55,10 @@ pub fn unread(slack: &Slack) -> Result<Vec<Ping>, Error> {
             _ => break,
         }
     }
-    Ok(pings)
+    Ok(Unread {
+        pings,
+        complete: false,
+    })
 }
 
 /// The threads with unread replies on one page of the answer.

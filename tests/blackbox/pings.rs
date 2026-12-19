@@ -1,6 +1,7 @@
 //! The pings digest against the fake Slack: a poll turns the Activity view's unread items and the
-//! followed threads with unread replies into rows in Pings, a ping Slack lists again is skipped,
-//! Done and Skip change only Rotom's files, and Open hands the message's link to macOS's `open`.
+//! followed threads with unread replies into rows in Pings, a ping Slack lists again is skipped, a
+//! thread or DM moves to its newest unread message, a ping read in Slack moves to Done, Done and
+//! Skip change only Rotom's files, and Open hands the message's link to macOS's `open`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -53,6 +54,26 @@ fn row(rotom: &Rotom, id: &str) -> Value {
 
 fn id(prefix: &str, channel: &str, ts: &str) -> String {
     format!("{prefix}-{channel}-{}", ts.replace('.', "-"))
+}
+
+/// The ID of the DM `DM`'s row.
+fn dm_id() -> String {
+    format!("dm-{}", DM.id)
+}
+
+/// Task `id`'s file.
+fn task(rotom: &Rotom, id: &str) -> Value {
+    let file = rotom.state.join(format!("tasks/{id}.json"));
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+}
+
+/// The log's lines whose action is `action`.
+fn logged(rotom: &Rotom, action: &str) -> Vec<Value> {
+    let log = fs::read_to_string(rotom.state.join("log.jsonl")).unwrap_or_default();
+    log.lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|entry| entry["action"] == action)
+        .collect()
 }
 
 /// Asserts `title` starts with `start` and ends with a time in parentheses.
@@ -126,7 +147,7 @@ fn a_poll_lists_each_kind_of_ping_in_pings() {
             id("thread", TEAM.id, &followed).as_str(),
             &id("thread", TEAM.id, &parent),
             &id("ping", TEAM.id, &mine),
-            &id("ping", DM.id, &dm),
+            &dm_id(),
             &id("ping", TEAM.id, &broadcast),
             &id("ping", TEAM.id, &mention),
         ]
@@ -145,10 +166,7 @@ fn a_poll_lists_each_kind_of_ping_in_pings() {
         "Example Other replied in a thread you follow in #example-team",
     );
     assert_eq!(thread_row["detail"], "an answer");
-    assert_title(
-        &row(&rotom, &id("ping", DM.id, &dm)),
-        "Example Other messaged you in a DM",
-    );
+    assert_title(&row(&rotom, &dm_id()), "Example Other messaged you in a DM");
     let reaction = row(&rotom, &id("ping", TEAM.id, &mine));
     assert_title(
         &reaction,
@@ -399,4 +417,246 @@ fn a_view_slack_refuses_shows_a_blocker_and_keeps_the_link_swap_and_the_other_vi
     let poll = rotom.poll_once();
     assert!(poll.get("error").is_none(), "{poll}");
     assert_eq!(rotom.checked_status()["blockers"], json!([]));
+}
+
+#[test]
+fn a_ping_read_in_slack_moves_to_done_at_the_next_poll() {
+    let World { rotom, slack, .. } = world();
+    let mention = slack.post_as(OTHER, &TEAM, 3, "<@U0000000001> can you look?");
+    slack.ping("at_user", &mention);
+    let dm = slack.post_as(OTHER, &DM, 2, "lunch?");
+    slack.ping("dm", &dm);
+    let parent = slack.post(&TEAM, 1, "my question");
+    let reply = slack.reply_as(OTHER, &TEAM, &parent, "an answer");
+    slack.ping("thread_v2", &reply);
+    slack.follow(&TEAM, &parent, false);
+    assert_eq!(rotom.poll_once()["added"], 3);
+    let (mention_id, thread) = (
+        id("ping", TEAM.id, &mention),
+        id("thread", TEAM.id, &parent),
+    );
+
+    // Matt reads the mention in Slack, and the thread's Activity item goes, but the Threads view
+    // still lists the thread as unread.
+    slack.read(&mention);
+    slack.read(&reply);
+    let poll = rotom.poll_once();
+    assert!(poll.get("error").is_none(), "{poll}");
+    let done = row(&rotom, &mention_id);
+    assert_eq!(done["group"], "done");
+    assert_eq!(done["dot"], "success");
+    let file = task(&rotom, &mention_id);
+    assert_eq!(file["state"], "done");
+    assert_eq!(file["closed"], "read_in_slack");
+    assert_eq!(row(&rotom, &thread)["group"], "pings");
+    assert_eq!(row(&rotom, &dm_id())["group"], "pings");
+    let closed = logged(&rotom, "read_in_slack");
+    assert_eq!(closed.len(), 1, "{closed:?}");
+    assert_eq!(closed[0]["task"], mention_id.as_str());
+    assert_eq!(closed[0]["ok"], true);
+
+    // Once the Threads view has it read too, the thread goes.
+    slack.read_thread(&parent);
+    rotom.poll_once();
+    assert_eq!(row(&rotom, &thread)["group"], "done");
+    assert_eq!(task(&rotom, &thread)["closed"], "read_in_slack");
+    assert_eq!(logged(&rotom, "read_in_slack").len(), 2);
+    // Rotom never marks anything read in Slack.
+    for method in slack.methods() {
+        assert!(
+            !method.contains("mark") && !method.starts_with("chat."),
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn a_ping_stays_open_while_a_view_that_could_list_it_fails() {
+    let World { rotom, slack, .. } = world();
+    let mention = slack.post_as(OTHER, &TEAM, 2, "<@U0000000001> can you look?");
+    slack.ping("at_user", &mention);
+    let parent = slack.post(&TEAM, 1, "my question");
+    slack.reply_as(OTHER, &TEAM, &parent, "an answer");
+    slack.follow(&TEAM, &parent, false);
+    assert_eq!(rotom.poll_once()["added"], 2);
+    let (mention_id, thread) = (
+        id("ping", TEAM.id, &mention),
+        id("thread", TEAM.id, &parent),
+    );
+    slack.read(&mention);
+    slack.read_thread(&parent);
+
+    // Without the Activity view, neither could be ruled out.
+    slack.fail("activity.feed", Some("ratelimited"));
+    assert!(rotom.poll_once()["error"].is_string());
+    assert_eq!(row(&rotom, &mention_id)["group"], "pings");
+    assert_eq!(row(&rotom, &thread)["group"], "pings");
+
+    // Without the Threads view, only the mention can: the Threads view never lists it.
+    slack.fail("activity.feed", None);
+    slack.fail("subscriptions.thread.getView", Some("ratelimited"));
+    assert!(rotom.poll_once()["error"].is_string());
+    assert_eq!(row(&rotom, &mention_id)["group"], "done");
+    assert_eq!(row(&rotom, &thread)["group"], "pings");
+
+    slack.fail("subscriptions.thread.getView", None);
+    rotom.poll_once();
+    assert_eq!(row(&rotom, &thread)["group"], "done");
+}
+
+#[test]
+fn a_ping_stays_open_while_a_view_that_could_list_it_runs_past_its_page_limit() {
+    let World { rotom, slack, .. } = world();
+    let mention = slack.post_as(OTHER, &TEAM, 2, "<@U0000000001> can you look?");
+    slack.ping("at_user", &mention);
+    let parent = slack.post(&TEAM, 1, "my question");
+    slack.reply_as(OTHER, &TEAM, &parent, "an answer");
+    slack.follow(&TEAM, &parent, false);
+    assert_eq!(rotom.poll_once()["added"], 2);
+    let (mention_id, thread) = (
+        id("ping", TEAM.id, &mention),
+        id("thread", TEAM.id, &parent),
+    );
+    slack.read(&mention);
+    slack.read_thread(&parent);
+
+    // 201 Activity items Rotom doesn't read: more than its 4 pages of 50.
+    let junk = "1600000000.000000";
+    for n in 0..201 {
+        slack.activity_item(json!({
+            "is_unread": true, "feed_ts": junk, "key": format!("saved_reminder.{n}"),
+            "item": {"type": "saved_reminder", "saved_reminder_payload": {"item_type": "reminder"}},
+        }));
+    }
+    let pages = slack.calls("activity.feed").len();
+    let poll = rotom.poll_once();
+    assert!(poll.get("error").is_none(), "{poll}");
+    assert_eq!(slack.calls("activity.feed").len(), pages + 4);
+    assert_eq!(row(&rotom, &mention_id)["group"], "pings");
+    assert_eq!(row(&rotom, &thread)["group"], "pings");
+
+    // 51 followed threads, all read: more than the Threads view's 5 pages of 10.
+    slack.read(junk);
+    for minute in 0..50 {
+        let old = slack.post_as(THIRD, &TEAM, 100 + minute, "an old thread");
+        slack.follow(&TEAM, &old, true);
+    }
+    let pages = slack.calls("subscriptions.thread.getView").len();
+    rotom.poll_once();
+    assert_eq!(slack.calls("subscriptions.thread.getView").len(), pages + 5);
+    assert_eq!(row(&rotom, &mention_id)["group"], "done");
+    assert_eq!(row(&rotom, &thread)["group"], "pings");
+}
+
+#[test]
+fn a_newer_reply_brings_a_done_thread_back_with_its_text() {
+    let World { rotom, slack, .. } = world();
+    let parent = slack.post(&TEAM, 5, "my question");
+    slack.reply_as(OTHER, &TEAM, &parent, "an answer");
+    slack.follow(&TEAM, &parent, false);
+    assert_eq!(rotom.poll_once()["added"], 1);
+    let thread = id("thread", TEAM.id, &parent);
+    let created = task(&rotom, &thread)["created_at"].clone();
+    rotom.ok(&["done", "--item", &thread]);
+    rotom.poll_once();
+    assert_eq!(row(&rotom, &thread)["group"], "done");
+
+    let newer = slack.reply_as(THIRD, &TEAM, &parent, "one more thing");
+    let poll = rotom.poll_once();
+    assert_eq!(poll["added"], 0, "{poll}");
+    let back = row(&rotom, &thread);
+    assert_eq!(back["group"], "pings");
+    assert_eq!(back["detail"], "one more thing");
+    assert_title(
+        &back,
+        "example.third replied in a thread you follow in #example-team",
+    );
+    let file = task(&rotom, &thread);
+    assert_eq!(file["state"], "open");
+    assert_eq!(file["ts"], newer.as_str());
+    assert_eq!(file["created_at"], created);
+    assert_eq!(
+        file["permalink"],
+        format!(
+            "{WORKSPACE}/archives/{}/p{}?thread_ts={parent}&cid={}",
+            TEAM.id,
+            newer.replace('.', ""),
+            TEAM.id
+        )
+        .as_str()
+    );
+
+    // A thread moved to Done as read in Slack comes back the same way.
+    slack.read_thread(&parent);
+    rotom.poll_once();
+    assert_eq!(task(&rotom, &thread)["closed"], "read_in_slack");
+    slack.reply_as(OTHER, &TEAM, &parent, "and another");
+    rotom.poll_once();
+    let file = task(&rotom, &thread);
+    assert_eq!(file["state"], "open");
+    assert_eq!(file["text"], "and another");
+    assert!(file.get("closed").is_none(), "{file}");
+}
+
+#[test]
+fn a_skipped_thread_stays_skipped_when_a_newer_reply_arrives() {
+    let World { rotom, slack, .. } = world();
+    let parent = slack.post(&TEAM, 5, "my question");
+    slack.reply_as(OTHER, &TEAM, &parent, "an answer");
+    slack.follow(&TEAM, &parent, false);
+    assert_eq!(rotom.poll_once()["added"], 1);
+    let thread = id("thread", TEAM.id, &parent);
+    rotom.ok(&["skip", "--item", &thread]);
+    let reads = slack.calls("conversations.replies").len();
+
+    slack.reply_as(THIRD, &TEAM, &parent, "one more thing");
+    rotom.poll_once();
+    let file = task(&rotom, &thread);
+    assert_eq!(file["state"], "skipped");
+    assert_eq!(file["text"], "an answer");
+    assert_eq!(row(&rotom, &thread)["group"], "done");
+    // Rotom doesn't read the new reply's text.
+    assert_eq!(slack.calls("conversations.replies").len(), reads);
+}
+
+#[test]
+fn two_unread_messages_in_one_dm_give_one_row_with_the_newer() {
+    let World { rotom, slack, .. } = world();
+    let older = slack.post_as(OTHER, &DM, 3, "lunch?");
+    slack.ping("dm", &older);
+    let newer = slack.post_as(OTHER, &DM, 2, "or coffee?");
+    slack.ping("dm", &newer);
+
+    assert_eq!(rotom.poll_once()["added"], 1);
+    let dms: Vec<Value> = rows(&rotom)
+        .into_iter()
+        .filter(|row| row["id"].as_str().unwrap().contains(DM.id))
+        .collect();
+    assert_eq!(dms.len(), 1, "{dms:#?}");
+    assert_eq!(dms[0]["id"], dm_id().as_str());
+    assert_eq!(dms[0]["detail"], "or coffee?");
+    assert_eq!(task(&rotom, &dm_id())["ts"], newer.as_str());
+    // Only the newer message is read.
+    assert_eq!(slack.calls("conversations.history").len(), 1);
+}
+
+#[test]
+fn a_newer_dm_message_brings_a_done_dm_back() {
+    let World { rotom, slack, .. } = world();
+    let older = slack.post_as(OTHER, &DM, 3, "lunch?");
+    slack.ping("dm", &older);
+    assert_eq!(rotom.poll_once()["added"], 1);
+    rotom.ok(&["done", "--item", &dm_id()]);
+    rotom.poll_once();
+    assert_eq!(row(&rotom, &dm_id())["group"], "done");
+
+    // Slack's DM item now points at the newer message.
+    slack.read(&older);
+    let newer = slack.post_as(OTHER, &DM, 1, "or coffee?");
+    slack.ping("dm", &newer);
+    assert_eq!(rotom.poll_once()["added"], 0);
+    let back = row(&rotom, &dm_id());
+    assert_eq!(back["group"], "pings");
+    assert_eq!(back["detail"], "or coffee?");
+    assert_eq!(rows(&rotom).len(), 1);
 }

@@ -30,6 +30,6 @@
     { "name": "send", "title": "Send", "description": "Edits your Slack message: swaps its Devin session links for their GitHub pull requests and adds the last line \"edited by Rotom AI\". It builds the edit from the message as Slack has it now, so an edit you made since shows in the confirmation.", "command": ["bin/rotom", "send"], "confirm": true, "timeout_seconds": 300 },
     { "name": "skip", "title": "Skip", "description": "Moves the task to Done as skipped. Slack is unchanged.", "command": ["bin/rotom", "skip"], "confirm": false, "timeout_seconds": 120 },
     { "name": "open", "title": "Open", "description": "Opens the message in Slack, through macOS's open command. Rotom opens only links to messages on your Slack workspace.", "command": ["bin/rotom", "open"], "confirm": false, "timeout_seconds": 120 },
-    { "name": "done", "title": "Done", "description": "Moves the ping to Done. Slack is unchanged: Rotom marks nothing read there, and keeps the ping done when Slack lists it again.", "command": ["bin/rotom", "done"], "confirm": false, "timeout_seconds": 120 }
+    { "name": "done", "title": "Done", "description": "Moves the ping to Done. Slack is unchanged: Rotom marks nothing read there, and keeps the ping done when Slack lists it again, until a newer message in its thread or DM brings it back to Pings.", "command": ["bin/rotom", "done"], "confirm": false, "timeout_seconds": 120 }
   ]
 }
