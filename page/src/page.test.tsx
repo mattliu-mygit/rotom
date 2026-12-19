@@ -270,6 +270,26 @@ describe("replies", () => {
     await within(container).findByText(/Drafted a reply to Di/);
     expect(calls).toEqual(["edit-draft Edited", "redraft"]);
   });
+
+  it("redrafts from scratch when the draft box is cleared, without saving the blank", async () => {
+    const calls: string[] = [];
+    const { container } = renderWithFakeHost({
+      actions: {
+        ...rotom([draftedPing]).actions,
+        "edit-draft": (args) => {
+          calls.push(`edit-draft ${args[3]}`);
+          throw new CallError("rotom: the draft is empty", { stage: "run", exit_code: 1, stderr: "rotom: the draft is empty\n" });
+        },
+        redraft: () => (calls.push("redraft"), "Drafted a reply to Di in a DM; edit it on Rotom's page, or Send it.\n"),
+      },
+      openOnReady: `/tasks/${draftedPing.id}`,
+    });
+    const box = await within(container).findByRole("textbox", { name: "Draft reply" });
+    fireEvent.input(box, { target: { value: "  " } });
+    fireEvent.click(within(container).getByRole("button", { name: "Redraft" }));
+    await within(container).findByText(/Drafted a reply to Di/);
+    expect(calls).toEqual(["redraft"]);
+  });
 });
 
 describe("the log", () => {

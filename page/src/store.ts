@@ -247,9 +247,9 @@ export function createPageStore(link: HostLink) {
       if (await saveDraft(id, saved)) await act("send", id);
     },
     /** Saves an unsaved edit, so the agent redrafts from it, then drafts task id's reply again,
-     * following the note typed for it. */
+     * following the note typed for it. A cleared box asks for a fresh draft, so it isn't saved. */
     redraft: async (id: string, saved: string | null) => {
-      if (!(await saveDraft(id, saved))) return;
+      if (typed.edits[id]?.trim() !== "" && !(await saveDraft(id, saved))) return;
       const note = (typed.notes[id] ?? "").trim();
       const done = await act("redraft", id, note ? ["--note", note] : []);
       if (done) {
