@@ -57,11 +57,18 @@ pub fn is_id(id: &str) -> bool {
         })
 }
 
-/// A new request's ID, such as `request-20261219-101500-1a2b3c`, which sorts by when it was made.
+/// A new request's ID, such as `request-20261219-101500-123456-1a2b3c`, which sorts by when it was
+/// made, to the microsecond, so a request started in the same second as the last still sorts
+/// after it.
 fn new_id() -> Result<String> {
     let random = approvals::new_id().map_err(|error| format!("can't make an ID: {error}"))?;
-    let now = Timestamp::now().strftime("%Y%m%d-%H%M%S");
-    Ok(format!("request-{now}-{}", &random[..6]))
+    let now = Timestamp::now();
+    Ok(format!(
+        "request-{}-{:06}-{}",
+        now.strftime("%Y%m%d-%H%M%S"),
+        now.subsec_microsecond(),
+        &random[..6]
+    ))
 }
 
 pub fn folder(state: &Path, id: &str) -> PathBuf {
@@ -362,5 +369,15 @@ mod tests {
         assert!(!is_id("request-../x"));
         assert!(!is_id("send-abc.json"));
         assert!(!is_id("request-"));
+    }
+
+    #[test]
+    fn ids_made_in_the_same_second_sort_in_the_order_they_were_made() {
+        for _ in 0..20 {
+            let first = new_id().unwrap();
+            std::thread::sleep(std::time::Duration::from_micros(10));
+            let second = new_id().unwrap();
+            assert!(first < second, "{first} then {second}");
+        }
     }
 }

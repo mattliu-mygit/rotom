@@ -570,3 +570,32 @@ fn the_reply_rotom_sent_in_a_followed_thread_doesnt_bring_the_thread_back() {
     rotom.poll_once();
     assert_eq!(task(&rotom, &id)["state"], "open");
 }
+
+#[test]
+fn the_reply_rotom_sent_to_a_top_level_mention_doesnt_come_back_as_its_threads_ping() {
+    let World { rotom, slack, .. } = world();
+    let top = slack.post_as(OTHER, &TEAM, 1, "<@U0000000001> can you look?");
+    slack.ping("at_user", &top);
+    rotom.poll_once();
+    let id = ping_id(&top);
+    rotom.answer_draft("Looking now.");
+    rotom.ok(&["reply", "--item", &id]);
+    let (_, fingerprint) = print(&rotom, &id);
+    rotom.ok(&["send", "--item", &id, "--expect", &fingerprint]);
+
+    // The reply started a thread under the mention, which Slack lists with the reply as newest.
+    slack.follow(&TEAM, &top, false);
+    rotom.poll_once();
+    let thread = format!("thread-{}-{}", TEAM.id, top.replace('.', "-"));
+    assert!(
+        !rotom
+            .state
+            .join("tasks")
+            .join(format!("{thread}.json"))
+            .exists()
+    );
+
+    slack.reply_as(OTHER, &TEAM, &top, "thanks!");
+    rotom.poll_once();
+    assert_eq!(task(&rotom, &thread)["state"], "open");
+}

@@ -237,7 +237,16 @@ fn add_pings(
     fresh: &mut Vec<String>,
 ) -> std::result::Result<usize, (usize, slack::Error)> {
     let mut added = 0;
+    // A reply Rotom sent as Matt is no ping, whichever task sent it: a reply to a top-level
+    // mention starts a thread whose task isn't the mention's.
+    let sent: HashSet<String> = tasks::all(state)
+        .into_iter()
+        .filter_map(|task| task.reply_ts)
+        .collect();
     for ping in found {
+        if sent.contains(&ping.ts) {
+            continue;
+        }
         let id = task_id(&ping);
         let old = if tasks::exists(state, &id) {
             // A file Rotom can't read is left as it is.
@@ -280,12 +289,10 @@ fn task_id(ping: &slack::Ping) -> String {
 }
 
 /// Whether `ping` moves its thread's or DM's task `old` to its message: when the message is newer
-/// than the one `old` shows, and `old` is open or done. A skipped task stays as Matt left it, and
-/// the reply Rotom sent for `old` doesn't bring it back as a ping from Matt.
+/// than the one `old` shows, and `old` is open or done. A skipped task stays as Matt left it.
 fn moves(ping: &slack::Ping, old: &Task) -> bool {
     matches!(old.state, State::Open | State::Done)
         && slack::ts_order(&ping.ts) > slack::ts_order(&old.ts)
-        && old.reply_ts.as_deref() != Some(ping.ts.as_str())
 }
 
 /// Moves each open ping missing from `listed` to Done as read in Slack, and logs it, when Rotom
