@@ -334,16 +334,21 @@ fn area(window: &Value) -> f64 {
     bounds["width"].as_f64().unwrap_or(0.0) * bounds["height"].as_f64().unwrap_or(0.0)
 }
 
-/// The distinct GitHub pull requests a `dom_refs_v1` snapshot links, such as
-/// `https://github.com/example-org/widgets/pull/7` from a ref labelled
-/// `href=https://github.com/example-org/widgets/pull/7/files`.
+/// What Devin's session page labels the button to each pull request the session opened. Links in
+/// the chat, such as a pull request Matt pasted into his prompt, have no such label.
+const PR_BUTTON: &str = "aria-label=Open in GitHub ";
+
+/// The distinct GitHub pull requests the session's "Open in GitHub" buttons link in a `dom_refs_v1`
+/// snapshot, such as `https://github.com/example-org/widgets/pull/7` from a ref labelled
+/// `aria-label=Open in GitHub href=https://github.com/example-org/widgets/pull/7 role=button`.
 fn pull_requests(snapshot: &Value) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let labels = snapshot["refs"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|reference| reference["label"].as_str());
+        .filter_map(|reference| reference["label"].as_str())
+        .filter(|label| label.starts_with(PR_BUTTON));
     for label in labels {
         for word in label.split_whitespace() {
             if let Some(pr) = word.strip_prefix("href=").and_then(pull_request)
@@ -408,11 +413,13 @@ mod tests {
         let snapshot = json!({"refs": [
             {"node": "a", "label": "aria-label=Home href=/", "ref": "p1:1"},
             {"node": "div", "label": null, "ref": "p1:2"},
-            {"node": "a", "label": "href=https://github.com/example-org/widgets/pull/7", "ref": "p1:3"},
-            {"node": "a", "label": "href=https://github.com/example-org/widgets/pull/7/files?w=1", "ref": "p1:4"},
-            {"node": "a", "label": "href=https://github.com/example-org/widgets/issues/9", "ref": "p1:5"},
-            {"node": "a", "label": "href=https://github.com.evil.example/o/r/pull/1", "ref": "p1:6"},
-            {"node": "a", "label": "href=https://github.com/o/r/pull/12#top", "ref": "p1:7"},
+            {"node": "a", "label": "aria-label=Open in GitHub href=https://github.com/example-org/widgets/pull/7 role=button", "ref": "p1:3"},
+            {"node": "a", "label": "aria-label=Open in GitHub href=https://github.com/example-org/widgets/pull/7/files?w=1 role=button", "ref": "p1:4"},
+            {"node": "a", "label": "aria-label=Open in GitHub href=https://github.com/example-org/widgets/issues/9 role=button", "ref": "p1:5"},
+            {"node": "a", "label": "aria-label=Open in GitHub href=https://github.com.evil.example/o/r/pull/1 role=button", "ref": "p1:6"},
+            {"node": "a", "label": "aria-label=Open in GitHub href=https://github.com/o/r/pull/12#top role=button", "ref": "p1:7"},
+            // A pull request linked in the chat, not one the session opened.
+            {"node": "a", "label": "href=https://github.com/example-org/widgets/pull/3", "ref": "p1:8"},
         ]});
         assert_eq!(
             pull_requests(&snapshot),

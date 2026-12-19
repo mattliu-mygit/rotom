@@ -62,7 +62,16 @@ fn page_linking(hrefs: &[&str]) -> Value {
     let refs: Vec<Value> = hrefs
         .iter()
         .enumerate()
-        .map(|(at, href)| json!({"node": "a", "label": format!("href={href}"), "ref": format!("p1:{at}"), "frame": "main"}))
+        .map(|(at, href)| {
+            // Devin's page links each of the session's pull requests from an "Open in GitHub"
+            // button; other links, such as ones in the chat, are plain.
+            let label = if href.starts_with("https://github.com/") {
+                format!("aria-label=Open in GitHub href={href} role=button")
+            } else {
+                format!("href={href}")
+            };
+            json!({"node": "a", "label": label, "ref": format!("p1:{at}"), "frame": "main"})
+        })
         .collect();
     json!({"status": "ok", "truncated": false, "url": format!("https://app.devin.ai/sessions/{SESSION}"), "refs": refs})
 }
@@ -106,7 +115,7 @@ fn gh_finds_the_pr_whose_description_holds_the_exact_session_url() {
     assert_eq!(
         rotom.gh_calls(),
         [format!(
-            "search prs {SESSION} --json url,body,author --limit 30"
+            "search prs {SESSION} --app devin-ai-integration --json url,body,author --limit 30"
         )]
     );
     // GitHub found it, so Rotom never started Cua.
@@ -120,7 +129,7 @@ fn gh_accepts_the_exact_session_url_on_an_enterprise_host() {
         SESSION,
         json!([
             {"url": PR_8, "author": {"login": DEVIN_APP}, "body": format!("Copied from https://evil.example/sessions/{SESSION}")},
-            {"url": PR_7, "author": {"login": DEVIN_APP}, "body": format!("Fixes it.\n\nLink to Devin session: {ENTERPRISE}/sessions/{SESSION}\nRequested by: Matt")},
+            {"url": PR_7, "author": {"login": "app/devin-ai-integration"}, "body": format!("Fixes it.\n\nLink to Devin session: {ENTERPRISE}/sessions/{SESSION}\nRequested by: Matt")},
         ]),
     );
     rotom.poll_once();

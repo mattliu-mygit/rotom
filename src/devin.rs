@@ -36,8 +36,11 @@ const API: &str = "https://api.devin.ai";
 /// first, since their descriptions hold its ID.
 const GH_LIMIT: &str = "30";
 const GH_TIME_LIMIT: Duration = Duration::from_secs(60);
-/// The GitHub login of Devin's app, which opens Devin's pull requests.
-const DEVIN_APP: &str = "devin-ai-integration[bot]";
+/// The GitHub app that opens Devin's pull requests. `gh search prs --app` filters by it; its
+/// answers name the author `devin-ai-integration[bot]` today, and `app/devin-ai-integration` as
+/// `gh pr list` does, which Rotom takes too.
+const DEVIN_APP: &str = "devin-ai-integration";
+const DEVIN_APP_LOGINS: [&str; 2] = ["devin-ai-integration[bot]", "app/devin-ai-integration"];
 /// How long a read of a session's page in Chrome stands before Rotom reads it again.
 const PAGE_AGAIN_AFTER: SignedDuration = SignedDuration::from_hours(1);
 
@@ -231,6 +234,8 @@ fn github(session: &str) -> crate::Result<Vec<String>> {
             "search",
             "prs",
             session,
+            "--app",
+            DEVIN_APP,
             "--json",
             "url,body,author",
             "--limit",
@@ -253,7 +258,9 @@ fn github(session: &str) -> crate::Result<Vec<String>> {
         };
         // Anyone can copy Devin's line into a pull request of their own; only Devin's app opens
         // its pull requests, under a name GitHub keeps for that app.
-        if pr["author"]["login"] == DEVIN_APP
+        if pr["author"]["login"]
+            .as_str()
+            .is_some_and(|login| DEVIN_APP_LOGINS.contains(&login))
             && opened_by_session(body, session)
             && !prs.iter().any(|known| known == url)
         {
