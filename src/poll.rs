@@ -98,7 +98,7 @@ fn link_swap(
     started: Timestamp,
 ) -> std::result::Result<usize, slack::Error> {
     let since = cursor(state).unwrap_or(started) - LOOK_BACK;
-    let messages = search::devin_link_messages(slack, since)?;
+    let messages = search::devin_link_messages(slack, since, &settings.devin_url)?;
     signin::clear(state);
     // Dropped when the pass ends, which stops Rotom's Cua daemon if a lookup started it.
     let mut lookup = Lookup::new(state, settings);

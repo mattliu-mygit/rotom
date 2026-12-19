@@ -3,7 +3,8 @@
 //! socket, pid file, capability manifest, and lock in Rotom's state folder:
 //!
 //! - `LOOKUP`, for the fixed steps in `cua_steps.rs`: Chrome alone, on Rotom's isolated profile,
-//!   on app.devin.ai alone, with only the browser tools those steps call. Cua lets a manifest that
+//!   on the `devin_url` setting's origin alone (`lookup_manifest`), with only the browser tools
+//!   those steps call. Cua lets a manifest that
 //!   lists `browser.origins` use only `browser_*` tools.
 //! - `REQUEST`, for an agent session Matt starts with a request (`request_host.rs`): Chrome and
 //!   Slack desktop, with the desktop tools that read and act on their windows, and the browser
@@ -31,13 +32,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::{Result, child, signals, state};
+use crate::{Result, child, devin_host, signals, state};
 
 /// The app Rotom launches; a debug build takes `ROTOM_TEST_CUA_APP` instead, so tests never
 /// launch it.
 const APP: &str = "/Applications/CuaDriver.app";
 
-/// Where one of Rotom's daemons lives in its state folder, and what it may do.
+/// Where one of Rotom's daemons lives in its state folder; its capability manifest, YAML
+/// `version: 3`, comes with each start (`lookup_manifest`, `REQUEST_MANIFEST`).
 pub struct Place {
     /// What the daemon is for, in an error message, such as `Rotom's Cua Driver daemon`.
     pub what: &'static str,
@@ -45,20 +47,31 @@ pub struct Place {
     pub pid: &'static str,
     pub manifest_file: &'static str,
     pub lock: &'static str,
-    /// The capability manifest, YAML `version: 3`.
-    pub manifest: &'static str,
 }
 
-/// The daemon `cua_steps.rs` reads Devin's pages with. `expires_after` and `idle_timeout` are
-/// required in bounded mode; Chrome must be listed under `apps` for `get_browser_state` to bind its
-/// window, and `about:blank` under `origins` for the first navigation from a new tab.
+/// The daemon `cua_steps.rs` reads Devin's pages with, on `lookup_manifest`.
 pub const LOOKUP: Place = Place {
     what: "Rotom's Cua Driver daemon",
     socket: state::CUA_SOCKET,
     pid: state::CUA_PID,
     manifest_file: state::CUA_MANIFEST,
     lock: state::CUA_LOCK,
-    manifest: "\
+};
+
+/// The manifest of `LOOKUP`, which allows Chrome on `devin_url`'s origin alone, such as
+/// `https://app.devin.ai`. `expires_after` and `idle_timeout` are required in bounded mode; Chrome
+/// must be listed under `apps` for `get_browser_state` to bind its window, and `about:blank` under
+/// `origins` for the first navigation from a new tab. The settings' schema allows only Devin's
+/// hosts; anything else is refused here too, before it reaches the YAML.
+pub fn lookup_manifest(devin_url: &str) -> Result<String> {
+    let host = devin_host::of_origin(devin_url).ok_or_else(|| {
+        format!(
+            "the Devin address {devin_url:?} isn't https://app.devin.ai or \
+             https://<name>.devinenterprise.com; fix it in Rotom's settings"
+        )
+    })?;
+    Ok(format!(
+        "\
 version: 3
 expires_after: 1h
 idle_timeout: 10m
@@ -72,12 +85,13 @@ resources:
     profiles:
       - kind: isolated
     origins:
-      - https://app.devin.ai
+      - https://{host}
       - about:blank
   desktop:
     display: false
-",
-};
+"
+    ))
+}
 
 /// The daemon a request's agent drives Chrome and Slack with, as its MCP server
 /// (`cua-driver mcp --socket`). Cua 0.73.7 accepted it (2026-12-19): it listed Chrome's and
@@ -95,7 +109,10 @@ pub const REQUEST: Place = Place {
     pid: state::CUA_REQUEST_PID,
     manifest_file: state::CUA_REQUEST_MANIFEST,
     lock: state::CUA_REQUEST_LOCK,
-    manifest: "\
+};
+
+/// The manifest of `REQUEST`.
+pub const REQUEST_MANIFEST: &str = "\
 version: 3
 expires_after: 2h
 idle_timeout: 30m
@@ -114,8 +131,7 @@ resources:
       - kind: isolated
   desktop:
     display: false
-",
-};
+";
 
 /// How long the daemon may take to answer after `open`, and to go after `stop`.
 const START_LIMIT: Duration = Duration::from_secs(30);
@@ -143,9 +159,13 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Starts the daemon at `place` with a fresh manifest, once a stale one on its socket is
-    /// stopped.
-    pub fn start(state: &Path, place: &Place) -> std::result::Result<Daemon, StartError> {
+    /// Starts the daemon at `place` with `manifest` written fresh, once a stale one on its socket
+    /// is stopped.
+    pub fn start(
+        state: &Path,
+        place: &Place,
+        manifest_text: &str,
+    ) -> std::result::Result<Daemon, StartError> {
         let failed = StartError::Failed;
         fs::create_dir_all(state)
             .map_err(|error| failed(format!("can't make {}: {error}", state.display())))?;
@@ -177,7 +197,7 @@ impl Daemon {
             daemon.stop_and_wait().map_err(failed)?;
         }
         let manifest = state.join(place.manifest_file);
-        state::write_atomic(&manifest, place.manifest)
+        state::write_atomic(&manifest, manifest_text)
             .map_err(|error| failed(format!("can't write {}: {error}", manifest.display())))?;
         let app = app();
         let launched = child::run(
@@ -339,4 +359,29 @@ fn driver() -> PathBuf {
         .map(|folder| folder.join("cua-driver"))
         .find(|path| path.is_file())
         .unwrap_or_else(|| app().join("Contents/MacOS/cua-driver"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lookup_manifest_allows_the_devin_address_alone() {
+        let manifest = lookup_manifest("https://example.devinenterprise.com/").unwrap();
+        assert!(
+            manifest.contains(
+                "    origins:\n      - https://example.devinenterprise.com\n      - about:blank\n"
+            ),
+            "{manifest}"
+        );
+        assert!(!manifest.contains("app.devin.ai"), "{manifest}");
+        for url in [
+            "http://app.devin.ai",
+            "https://evil.example",
+            "https://app.devin.ai\n      - https://evil.example",
+            "https://app.devin.ai/sessions",
+        ] {
+            assert!(lookup_manifest(url).is_err(), "{url:?}");
+        }
+    }
 }

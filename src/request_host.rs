@@ -209,7 +209,7 @@ fn run(state: &Path, request: &mut AgentRequest) -> Result<Ran> {
         _ => return Err(request::NO_CODEX.into()),
     };
     request::set_state(state, request, RequestState::Starting, None)?;
-    let daemon = match Daemon::start(state, &cua::REQUEST) {
+    let daemon = match Daemon::start(state, &cua::REQUEST, cua::REQUEST_MANIFEST) {
         Ok(daemon) => daemon,
         Err(StartError::Busy) => {
             return Err("another Rotom process holds the Cua daemon for requests".into());

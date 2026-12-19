@@ -23,6 +23,9 @@ pub struct Settings {
     /// The Slack workspace's address, without a trailing `/`, such as
     /// `https://example.slack.com`; empty until Matt sets it.
     pub workspace_url: String,
+    /// The Devin web app's address, without a trailing `/`, such as `https://app.devin.ai` or
+    /// `https://example.devinenterprise.com`.
+    pub devin_url: String,
     /// The Devin organization's ID, such as `org-abc123`; None until Matt sets it.
     pub devin_org: Option<String>,
     /// The agent CLI the judge and the drafts run on (`agent.rs`).
@@ -84,6 +87,7 @@ fn from_values(values: &Map<String, Value>) -> Settings {
             .as_i64()
             .expect("the schema makes poll_minutes an integer"),
         workspace_url: text("workspace_url").trim_end_matches('/').to_owned(),
+        devin_url: text("devin_url").trim_end_matches('/').to_owned(),
         devin_org: (!devin_org.is_empty()).then_some(devin_org),
         ai: Ai::from_name(&text("ai")),
         judge_model: model("judge_model"),

@@ -407,6 +407,59 @@ fn a_session_with_no_pull_request_fails_and_one_with_a_stack_is_ready_with_all_o
 }
 
 #[test]
+fn an_enterprise_hosts_links_are_found_and_swapped_when_the_devin_address_names_it() {
+    let World {
+        rotom,
+        slack,
+        devin,
+    } = world();
+    rotom.ok(&[
+        "save-settings",
+        r#"{"devin_url": "https://example.devinenterprise.com/"}"#,
+    ]);
+    devin.session("aaa111", &[PR_7]);
+    devin.session("bbb222", &[PR_8]);
+    let host = "https://example.devinenterprise.com";
+    let both = slack.post(
+        &TEAM,
+        2,
+        &format!("<{host}/sessions/aaa111|the session> and <https://app.devin.ai/sessions/bbb222>"),
+    );
+    let enterprise = slack.post(&TEAM, 1, &format!("see <{host}/sessions/devin-bbb222>"));
+    assert_eq!(rotom.poll_once()["added"], 2);
+
+    // One search for each host; the message in both makes one task.
+    let queries: Vec<String> = slack
+        .calls("search.messages")
+        .iter()
+        .map(|call| call["query"].clone())
+        .collect();
+    assert_eq!(queries.len(), 2, "{queries:?}");
+    assert!(
+        queries[0].starts_with("from:me \"app.devin.ai/sessions\" after:"),
+        "{queries:?}"
+    );
+    assert!(
+        queries[1].starts_with("from:me \"example.devinenterprise.com/sessions\" after:"),
+        "{queries:?}"
+    );
+
+    let id = format!("swap-{}-{}", TEAM.id, both.replace('.', "-"));
+    let (request, fingerprint) = print(&rotom, &id);
+    let new_text = format!("<{PR_7}> and <{PR_8}>\n_edited by Rotom AI_");
+    assert_eq!(request["text"], new_text);
+    rotom.ok(&["send", "--item", &id, "--expect", &fingerprint]);
+    assert_eq!(slack.text(&both), new_text);
+
+    let id = format!("swap-{}-{}", TEAM.id, enterprise.replace('.', "-"));
+    let (request, _) = print(&rotom, &id);
+    assert_eq!(
+        request["text"],
+        format!("see <{PR_8}>\n_edited by Rotom AI_")
+    );
+}
+
+#[test]
 fn item_ids_that_could_leave_the_tasks_folder_are_refused() {
     let rotom = Rotom::new();
     for id in ["../settings", "a/b", "x.json"] {

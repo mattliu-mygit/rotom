@@ -15,6 +15,7 @@ fn get_settings_prints_the_defaults_before_any_save() {
         json!({
             "poll_minutes": 10,
             "workspace_url": "",
+            "devin_url": "https://app.devin.ai",
             "devin_org": "",
             "ai": "Claude Code",
             "judge_model": "",
@@ -49,6 +50,23 @@ fn save_settings_refuses_values_outside_the_schema_and_leaves_the_file_alone() {
             "workspace_url: \"http://example.slack.com\" does not match",
         ),
         (
+            r#"{"devin_url": "http://app.devin.ai"}"#,
+            "devin_url: \"http://app.devin.ai\" does not match",
+        ),
+        (
+            r#"{"devin_url": "https://devin.ai"}"#,
+            "devin_url: \"https://devin.ai\" does not match",
+        ),
+        (
+            r#"{"devin_url": "https://example.devinenterprise.com/org/example-org"}"#,
+            "does not match",
+        ),
+        (
+            r#"{"devin_url": "https://a.b.devinenterprise.com"}"#,
+            "does not match",
+        ),
+        (r#"{"devin_url": ""}"#, "devin_url: \"\" does not match"),
+        (
             r#"{"devin_org": "abc"}"#,
             "devin_org: \"abc\" does not match",
         ),
@@ -68,6 +86,23 @@ fn save_settings_refuses_values_outside_the_schema_and_leaves_the_file_alone() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains(reason), "{changes}: {stderr}");
         assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    }
+}
+
+#[test]
+fn the_devin_address_takes_app_devin_ai_or_an_enterprise_host() {
+    let rotom = Rotom::new();
+    for url in [
+        "https://example.devinenterprise.com",
+        "https://example.devinenterprise.com/",
+        "https://app.devin.ai/",
+        "https://app.devin.ai",
+    ] {
+        let saved = rotom.ok(&["save-settings", &json!({"devin_url": url}).to_string()]);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&saved).unwrap()["devin_url"],
+            url
+        );
     }
 }
 

@@ -2,7 +2,9 @@
 //! with each one replaced by the GitHub pull requests its session opened, joined by `, ` when a
 //! session opened several.
 //!
-//! Slack's API gives links as `<https://app.devin.ai/sessions/abc>` or
+//! A session link is `https://<host>/sessions/<id>` on any of Devin's hosts (`devin_host.rs`):
+//! `app.devin.ai`, or an enterprise deployment's `<name>.devinenterprise.com`, whatever the
+//! `devin_url` setting says. Slack's API gives links as `<https://app.devin.ai/sessions/abc>` or
 //! `<https://app.devin.ai/sessions/abc|label>`; the rule replaces that whole token with `<pr>`, so a
 //! label that described the session doesn't stay on the pull request. A bare URL, which the API
 //! rarely returns, is replaced by the pull request's URL.
@@ -10,10 +12,10 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::mark;
+use crate::{devin_host, mark};
 
-/// What comes before a session's ID in its link.
-const SESSION_PATH: &str = "app.devin.ai/sessions/";
+/// What comes between a Devin host and a session's ID in its link.
+const SESSION_PATH: &str = "/sessions/";
 
 /// One Devin session link in a message.
 #[derive(Debug, PartialEq)]
@@ -39,15 +41,17 @@ pub fn links(text: &str) -> Vec<Link> {
             + text[after_path..]
                 .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
                 .unwrap_or(text.len() - after_path);
-        from = id_end.max(after_path + 1).min(text.len());
+        from = id_end;
+        let host = devin_host::ending(&text[..at]);
         let session = text[after_path..id_end].trim_start_matches("devin-");
-        if session.is_empty() {
+        if !devin_host::is_devin(host) || session.is_empty() {
             continue;
         }
+        let host_at = at - host.len();
         let start = ["https://", "http://"]
             .into_iter()
-            .find(|scheme| text[..at].ends_with(scheme))
-            .map_or(at, |scheme| at - scheme.len());
+            .find(|scheme| text[..host_at].ends_with(scheme))
+            .map_or(host_at, |scheme| host_at - scheme.len());
         // The rest of the URL, such as `/`, `?tab=pr`, or `#top`, up to whitespace or Slack's `|`
         // and `>`.
         let end = id_end
@@ -212,6 +216,44 @@ mod tests {
     #[test]
     fn text_with_no_session_link_has_none() {
         assert!(links("see https://app.devin.ai/settings and app.devin.ai/sessions/").is_empty());
+        assert!(links("app.devin.ai/sessions/é and app.devin.ai/sessions/").is_empty());
         assert!(links("").is_empty());
+    }
+
+    #[test]
+    fn an_enterprise_hosts_session_links_count_in_every_form() {
+        let host = "https://example.devinenterprise.com";
+        let text = format!(
+            "Fixed in <{host}/sessions/aaa1|the session>, <{host}/sessions/devin-bbb2?tab=pr>, \
+             and {host}/sessions/aaa1/ too"
+        );
+        let found = links(&text);
+        assert_eq!(sessions(&text), ["aaa1", "bbb2", "aaa1"]);
+        assert_eq!(found[1].url, format!("{host}/sessions/devin-bbb2?tab=pr"));
+        assert_eq!(
+            swap(&text, &prs(&[("aaa1", PR_7), ("bbb2", PR_8)])).unwrap(),
+            format!("Fixed in <{PR_7}>, <{PR_8}>, and {PR_7} too\n_edited by Rotom AI_")
+        );
+        // Without a scheme, the link starts at the host.
+        assert_eq!(
+            links("see example.devinenterprise.com/sessions/aaa1")[0].url,
+            "example.devinenterprise.com/sessions/aaa1"
+        );
+        // Marked text is left alone, as on app.devin.ai.
+        assert!(links(&format!("<{host}/sessions/aaa1>\n_edited by Rotom AI_")).is_empty());
+    }
+
+    #[test]
+    fn a_sessions_path_on_another_host_is_no_devin_link() {
+        for text in [
+            "https://evil.example/sessions/aaa1",
+            "https://devinenterprise.com/sessions/aaa1",
+            "https://a.b.devinenterprise.com/sessions/aaa1",
+            "https://example.devinenterprise.com.evil.example/sessions/aaa1",
+            "https://app.devin.ai.evil.example/sessions/aaa1",
+            "https://example.devinenterprise.com/org/x/sessions/aaa1",
+        ] {
+            assert!(links(text).is_empty(), "{text}");
+        }
     }
 }

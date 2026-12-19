@@ -4,7 +4,8 @@
 //! `devin-sign-in`, which opens that Chrome for Matt to sign in.
 
 use std::fs;
-use std::time::Duration;
+use std::process::{Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -15,6 +16,8 @@ use crate::fake_slack::{self, FakeSlack, TEAM};
 const SESSION: &str = "0123456789abcdef0123456789abcdef";
 const PR_7: &str = "https://github.com/example-org/widgets/pull/7";
 const PR_8: &str = "https://github.com/example-org/widgets/pull/8";
+/// An enterprise deployment's Devin address, made up.
+const ENTERPRISE: &str = "https://example.devinenterprise.com";
 
 /// The fake Slack serves on its own threads, so the world needn't keep it.
 struct World {
@@ -103,6 +106,58 @@ fn gh_finds_the_pr_whose_description_holds_the_exact_session_url() {
     );
     // GitHub found it, so Rotom never started Cua.
     assert!(rotom.cua_calls().is_empty());
+}
+
+#[test]
+fn gh_accepts_the_exact_session_url_on_an_enterprise_host() {
+    let World { rotom, .. } = world();
+    rotom.gh_answer(
+        SESSION,
+        json!([
+            {"url": PR_8, "body": format!("Copied from https://evil.example/sessions/{SESSION}")},
+            {"url": PR_7, "body": format!("Fixes it.\n\nLink to Devin session: {ENTERPRISE}/sessions/{SESSION}\nRequested by: Matt")},
+        ]),
+    );
+    rotom.poll_once();
+    let row = row(&rotom);
+    assert_eq!(row["group"], "ready", "{row}");
+    assert!(
+        row["detail"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("{SESSION} → {PR_7}")),
+        "{row}"
+    );
+    assert!(rotom.cua_calls().is_empty());
+}
+
+#[test]
+fn chrome_reads_the_session_page_at_the_devin_address_and_its_manifest_allows_only_that() {
+    let World { rotom, .. } = world();
+    rotom.ok(&[
+        "save-settings",
+        &json!({"devin_url": format!("{ENTERPRISE}/")}).to_string(),
+    ]);
+    rotom.cua_answer("get_browser_state.dom", page_linking(&[PR_7]));
+    rotom.poll_once();
+    assert_eq!(row(&rotom)["group"], "ready");
+    let calls = rotom.cua_calls();
+    let navigate = calls
+        .iter()
+        .find(|line| line.contains("browser_navigate"))
+        .unwrap();
+    assert!(
+        navigate.ends_with(&format!("\"url\":\"{ENTERPRISE}/sessions/{SESSION}\"}}")),
+        "{navigate}"
+    );
+    let manifest = fs::read_to_string(rotom.state.join("cua-manifest.yaml")).unwrap();
+    assert!(
+        manifest.contains(&format!(
+            "    origins:\n      - {ENTERPRISE}\n      - about:blank\n"
+        )),
+        "{manifest}"
+    );
+    assert!(!manifest.contains("app.devin.ai"), "{manifest}");
 }
 
 #[test]
@@ -398,4 +453,190 @@ fn devin_sign_in_refuses_while_another_rotom_process_uses_the_daemon() {
         "{stderr}"
     );
     assert!(rotom.cua_calls().is_empty());
+}
+
+/// Runs `devin-sign-in`, failing the test when it still runs after 10 seconds.
+fn sign_in(rotom: &Rotom) -> Output {
+    let mut child = rotom
+        .command(&["devin-sign-in"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > Duration::from_secs(10) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("devin-sign-in still runs after 10 s");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.wait_with_output().unwrap()
+}
+
+/// A `semantic_v2` snapshot of a loaded page at `url`.
+fn page_at(url: &str) -> Value {
+    json!({"status": "ok", "page": {"url": url}, "outline": "- heading \"Devin\""})
+}
+
+/// The `window_id` of each bind of Chrome's window, oldest first.
+fn binds(rotom: &Rotom) -> Vec<u64> {
+    rotom
+        .cua_calls()
+        .iter()
+        .filter_map(|line| {
+            let args: Value = serde_json::from_str(&line[line.find('{')?..]).ok()?;
+            args["window_id"].as_u64()
+        })
+        .collect()
+}
+
+/// The `get_browser_state` reads of the page, each as its arguments.
+fn reads(rotom: &Rotom) -> Vec<Value> {
+    rotom
+        .cua_calls()
+        .iter()
+        .filter(|line| line.contains("semantic_v2"))
+        .map(|line| serde_json::from_str(&line[line.find('{').unwrap()..]).unwrap())
+        .collect()
+}
+
+#[test]
+fn devin_sign_in_on_an_enterprise_host_waits_past_its_auth_pages_until_its_org_page() {
+    let rotom = Rotom::new();
+    rotom.ok(&[
+        "save-settings",
+        &json!({"devin_url": format!("{ENTERPRISE}/")}).to_string(),
+    ]);
+    // Devin's sign-in page, the company's identity provider (which Cua refuses to read), Devin's
+    // callback, its home page, and then its organization's page.
+    rotom.cua_answer(
+        "get_browser_state.semantic.0",
+        page_at(&format!("{ENTERPRISE}/auth/login?state=x")),
+    );
+    rotom.cua_answer(
+        "get_browser_state.semantic.1",
+        json!({"status": "refused", "refusal": {"code": "browser_origin_outside_scope"}}),
+    );
+    rotom.cua_answer(
+        "get_browser_state.semantic.2",
+        page_at(&format!("{ENTERPRISE}/auth/callback?code=x")),
+    );
+    rotom.cua_answer(
+        "get_browser_state.semantic.3",
+        page_at(&format!("{ENTERPRISE}/")),
+    );
+    rotom.cua_answer(
+        "get_browser_state.semantic",
+        page_at(&format!("{ENTERPRISE}/org/example-org")),
+    );
+    let out = sign_in(&rotom);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "Signed in to Devin in Rotom's Chrome; the next poll reads Devin's pages with it.\n"
+    );
+    assert_eq!(reads(&rotom).len(), 5, "the auth pages didn't count");
+    let calls = rotom.cua_calls();
+    let navigate = calls
+        .iter()
+        .find(|line| line.contains("browser_navigate"))
+        .unwrap();
+    assert!(
+        navigate.ends_with(&format!("\"url\":\"{ENTERPRISE}\"}}")),
+        "{navigate}"
+    );
+    let manifest = fs::read_to_string(rotom.state.join("cua-manifest.yaml")).unwrap();
+    assert!(
+        manifest.contains(&format!("      - {ENTERPRISE}\n")),
+        "{manifest}"
+    );
+    assert!(!manifest.contains("app.devin.ai"), "{manifest}");
+    // The identity provider's refusal looked for Chrome's windows but bound none again.
+    assert_eq!(binds(&rotom), [1]);
+    assert!(
+        stderr.contains(&format!(
+            "Waiting for you to sign in to Devin at {ENTERPRISE} in the Chrome window Rotom \
+             opened (10 min left)"
+        )),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn devin_sign_in_fails_at_once_when_matt_closed_its_chrome_window() {
+    let rotom = Rotom::new();
+    rotom.cua_answer(
+        "get_browser_state.semantic",
+        json!({"status": "refused", "refusal": {"code": "browser_wrong_target_refused",
+            "message": "no CDP target correlates"}}),
+    );
+    rotom.cua_answer("list_windows.1", json!({"windows": []}));
+    let out = sign_in(&rotom);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(
+            "You closed Rotom's Chrome window before Rotom saw you signed in; run Sign in to \
+             Devin again"
+        ),
+        "{stderr}"
+    );
+    assert_eq!(reads(&rotom).len(), 1);
+    let steps = steps(&rotom);
+    assert_eq!(steps[steps.len() - 2..], ["end_session", "stop"]);
+    assert!(!rotom.cua_running());
+}
+
+#[test]
+fn devin_sign_in_closed_right_after_a_signed_in_look_counts_as_signed_in() {
+    let rotom = Rotom::new();
+    fs::create_dir_all(&rotom.state).unwrap();
+    fs::write(rotom.state.join("devin-pages.json"), "{}").unwrap();
+    rotom.cua_answer(
+        "get_browser_state.semantic.1",
+        json!({"status": "refused", "refusal": {"code": "browser_wrong_target_refused"}}),
+    );
+    rotom.cua_answer("list_windows.1", json!({"windows": []}));
+    let out = sign_in(&rotom);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(reads(&rotom).len(), 2);
+    assert!(!rotom.state.join("devin-pages.json").exists());
+}
+
+#[test]
+fn devin_sign_in_binds_chromes_window_again_after_a_stale_tab_refusal() {
+    let rotom = Rotom::new();
+    rotom.cua_answer(
+        "get_browser_state.semantic.0",
+        json!({"status": "refused", "refusal": {"code": "browser_wrong_target_refused",
+            "message": "no CDP target correlates"}}),
+    );
+    // After the page moved between sites, the main window's tab has a new target.
+    rotom.cua_answer(
+        "get_browser_state.bind-1.1",
+        json!({"status": "ok", "target_id": "bt-2",
+            "tabs": [{"tab_id": "tab-2", "url": "https://app.devin.ai/", "active": true}]}),
+    );
+    let out = sign_in(&rotom);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert_eq!(binds(&rotom), [1, 1], "the larger window, both times");
+    let reads = reads(&rotom);
+    assert_eq!(reads.len(), 3, "{reads:?}");
+    assert_eq!(reads[0]["target_id"], "bt-1");
+    for read in &reads[1..] {
+        assert_eq!(read["target_id"], "bt-2", "{read}");
+        assert_eq!(read["tab_id"], "tab-2", "{read}");
+    }
+    assert!(
+        stderr.contains("Finding the Chrome window Rotom opened again"),
+        "{stderr}"
+    );
 }

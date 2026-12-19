@@ -8,6 +8,7 @@ mod child;
 mod cua;
 mod cua_steps;
 mod devin;
+mod devin_host;
 mod draft;
 mod http;
 mod judge;
@@ -64,8 +65,8 @@ enum Command {
     SaveSettings { settings: String },
     /// Checks the Slack session in the Keychain with Slack's auth.test and says who it belongs to.
     SignIn,
-    /// Opens app.devin.ai in Rotom's own Chrome profile and waits until you sign in there, so
-    /// Rotom can read Devin session pages for their pull requests.
+    /// Opens Devin (the Devin address in your settings) in Rotom's own Chrome profile and waits
+    /// until you sign in there, so Rotom can read Devin session pages for their pull requests.
     DevinSignIn,
     /// Edits a task's Slack message, or posts a ping's drafted reply, after Prompting Time's
     /// confirmation: `--print` saves the request and prints its fingerprint, `--expect

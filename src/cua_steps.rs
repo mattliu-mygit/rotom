@@ -4,8 +4,8 @@
 //!
 //! Both run a Chrome of Rotom's own, on its isolated profile `rotom` (Cua's `isolated_named`),
 //! which keeps its Devin sign-in between runs; the process ends with the Cua session. Rotom never
-//! clicks or types in it: it only navigates to app.devin.ai and reads the page, and the daemon's
-//! manifest refuses every other site.
+//! clicks or types in it: it only navigates to the `devin_url` setting's address, such as
+//! https://app.devin.ai, and reads the page, and the daemon's manifest refuses every other site.
 //!
 //! Each step goes: `start_session`; `browser_prepare`, which launches that Chrome; `list_windows`
 //! and `get_browser_state` on a window to bind its tab (only the main window binds, and a "Restore
@@ -19,12 +19,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::cua::{self, Daemon, StartError};
-use crate::{Result, signals, state};
+use crate::{Result, settings, signals, state};
 
 /// Rotom's Cua session and Chrome profile.
 const SESSION: &str = "rotom";
 const PROFILE: &str = "rotom";
-const DEVIN: &str = "https://app.devin.ai";
 /// How many times Rotom lists Chrome's windows to bind one, a tick apart.
 const BIND_TRIES: usize = 5;
 /// How many times Rotom reads a session's page for its pull request, a tick apart, while Devin's
@@ -47,14 +46,23 @@ pub enum Page {
 /// Rotom's Chrome, bound to its tab, on Rotom's daemon; closed when it drops.
 pub struct Browser {
     daemon: Daemon,
+    /// The Devin address it opens, without a trailing `/`, such as `https://app.devin.ai`.
+    devin: String,
+    /// Chrome's process, from `browser_prepare`.
+    pid: u64,
     target: String,
     tab: String,
 }
 
 impl Browser {
-    /// Starts the daemon and Rotom's Chrome, and binds its tab.
-    pub fn open(state: &std::path::Path) -> std::result::Result<Browser, StartError> {
-        let daemon = Daemon::start(state, &cua::LOOKUP)?;
+    /// Starts the daemon, allowing `devin_url`'s origin alone, and Rotom's Chrome, and binds its
+    /// tab. `devin_url` is the setting, without a trailing `/`.
+    pub fn open(
+        state: &std::path::Path,
+        devin_url: &str,
+    ) -> std::result::Result<Browser, StartError> {
+        let manifest = cua::lookup_manifest(devin_url).map_err(StartError::Failed)?;
+        let daemon = Daemon::start(state, &cua::LOOKUP, &manifest)?;
         let started = checked(
             "start_session",
             daemon.call("start_session", &json!({"session": SESSION})),
@@ -62,6 +70,8 @@ impl Browser {
         // From here, dropping the browser ends the session.
         let mut browser = Browser {
             daemon,
+            devin: devin_url.to_owned(),
+            pid: 0,
             target: String::new(),
             tab: String::new(),
         };
@@ -71,6 +81,8 @@ impl Browser {
         Ok(browser)
     }
 
+    /// Launches Chrome and binds its tab, trying again a few times, since binding right after
+    /// launch can race.
     fn bind(&mut self) -> Result<()> {
         let prepared = checked(
             "browser_prepare",
@@ -83,48 +95,65 @@ impl Browser {
                 }),
             ),
         )?;
-        let pid = prepared["prepared_pid"]
+        self.pid = prepared["prepared_pid"]
             .as_u64()
             .ok_or("Cua's browser_prepare named no Chrome process")?;
         let mut why = "Chrome showed no window".to_owned();
         for _ in 0..BIND_TRIES {
-            let listed = checked(
-                "list_windows",
-                self.daemon
-                    .call("list_windows", &json!({"session": SESSION, "pid": pid})),
-            )?;
-            let mut windows: Vec<&Value> =
-                listed["windows"].as_array().into_iter().flatten().collect();
-            windows.sort_by(|a, b| area(b).total_cmp(&area(a)));
-            for window in windows {
-                let Some(window_id) = window["window_id"].as_u64() else {
-                    continue;
-                };
-                let bound = self.daemon.call(
-                    "get_browser_state",
-                    &json!({"session": SESSION, "pid": pid, "window_id": window_id}),
-                )?;
-                if let Some(refusal) = refusal(&bound) {
-                    why = format!("Cua refused get_browser_state ({refusal})");
-                    continue;
-                }
-                let tabs = bound["tabs"].as_array().into_iter().flatten();
-                let tab = tabs
-                    .clone()
-                    .find(|tab| tab["active"] == true)
-                    .or_else(|| tabs.clone().next());
-                if let (Some(target), Some(tab)) = (
-                    bound["target_id"].as_str(),
-                    tab.and_then(|tab| tab["tab_id"].as_str()),
-                ) {
-                    self.target = target.to_owned();
-                    self.tab = tab.to_owned();
-                    return Ok(());
-                }
+            let windows = self.windows()?;
+            if self.bind_one(&windows, &mut why)? {
+                return Ok(());
             }
             std::thread::sleep(cua::tick());
         }
         Err(format!("Rotom couldn't bind Chrome's window: {why}"))
+    }
+
+    /// The IDs of Chrome's windows, the largest first: only the main window binds, and a
+    /// "Restore pages?" bubble is a second, smaller one.
+    fn windows(&self) -> Result<Vec<u64>> {
+        let listed = checked(
+            "list_windows",
+            self.daemon.call(
+                "list_windows",
+                &json!({"session": SESSION, "pid": self.pid}),
+            ),
+        )?;
+        let mut windows: Vec<&Value> = listed["windows"].as_array().into_iter().flatten().collect();
+        windows.sort_by(|a, b| area(b).total_cmp(&area(a)));
+        Ok(windows
+            .into_iter()
+            .filter_map(|window| window["window_id"].as_u64())
+            .collect())
+    }
+
+    /// Binds the active tab of the first of `windows` that binds; false, with why the last one
+    /// didn't in `why`, when none does.
+    fn bind_one(&mut self, windows: &[u64], why: &mut String) -> Result<bool> {
+        for window_id in windows {
+            let bound = self.daemon.call(
+                "get_browser_state",
+                &json!({"session": SESSION, "pid": self.pid, "window_id": window_id}),
+            )?;
+            if let Some(refusal) = refusal(&bound) {
+                *why = format!("Cua refused get_browser_state ({refusal})");
+                continue;
+            }
+            let tabs = bound["tabs"].as_array().into_iter().flatten();
+            let tab = tabs
+                .clone()
+                .find(|tab| tab["active"] == true)
+                .or_else(|| tabs.clone().next());
+            if let (Some(target), Some(tab)) = (
+                bound["target_id"].as_str(),
+                tab.and_then(|tab| tab["tab_id"].as_str()),
+            ) {
+                self.target = target.to_owned();
+                self.tab = tab.to_owned();
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn navigate(&self, url: &str) -> Result<()> {
@@ -155,7 +184,7 @@ impl Browser {
     /// loads. `dom_refs_v1` lists each `<a>` with its `href`, which `semantic_v2` drops; a
     /// page with more refs than Cua returns (`truncated`) may hide a link past the cut.
     pub fn devin_page(&self, session: &str) -> Result<Page> {
-        self.navigate(&format!("{DEVIN}/sessions/{session}"))?;
+        self.navigate(&format!("{}/sessions/{session}", self.devin))?;
         for _ in 0..PAGE_LOOKS {
             std::thread::sleep(cua::tick());
             let refs = checked("get_browser_state", self.read("dom_refs_v1"))?;
@@ -183,25 +212,28 @@ impl Drop for Browser {
     }
 }
 
-/// `devin-sign-in`: opens app.devin.ai in Rotom's Chrome profile and waits, up to
-/// `SIGN_IN_LIMIT`, until the page there is no longer signed out, then closes that Chrome. While
-/// Matt signs in on another site, such as Google's, Cua refuses to read the page, which is
-/// expected.
+/// `devin-sign-in`: opens the `devin_url` setting's address in Rotom's Chrome profile and waits,
+/// up to `SIGN_IN_LIMIT`, until the page there is no longer signed out, then closes that Chrome.
+///
+/// While Matt signs in on another site, such as his company's identity provider, Cua refuses to
+/// read the page (`browser_origin_outside_scope`), which is expected. Any other failed read, such
+/// as a tab that went stale when the page moved between sites, binds Chrome's window again. When
+/// Chrome has no window left, Matt closed it: the step ends at once, signed in only when its last
+/// look saw Devin signed in, since nothing is left to look at.
 pub fn sign_in() -> Result<()> {
     signals::catch();
     let state = state::dir()?;
-    let _ = prompting_time_plugin::progress::report("Opening Rotom's Chrome on app.devin.ai");
-    let browser = Browser::open(&state).map_err(|error| match error {
+    let devin_url = settings::load(&state)?.devin_url;
+    progress(&format!("Opening Rotom's Chrome on {devin_url}"));
+    let mut browser = Browser::open(&state, &devin_url).map_err(|error| match error {
         StartError::Busy => {
             "Rotom is reading a Devin page in its Chrome now; try again once the poll ends".into()
         }
         StartError::Failed(why) => format!("Rotom couldn't open its Chrome: {why}"),
     })?;
-    browser.navigate(DEVIN)?;
-    let _ = prompting_time_plugin::progress::report(
-        "Waiting for you to sign in to Devin in the Chrome window Rotom opened",
-    );
+    browser.navigate(&devin_url)?;
     let started = Instant::now();
+    let mut shown = String::new();
     // Signed in on two looks in a row, so a page still loading, or about to send Matt to the
     // sign-in site, doesn't count.
     let mut signed_in = 0;
@@ -209,25 +241,70 @@ pub fn sign_in() -> Result<()> {
         if signals::stopping() {
             return Err("Rotom was stopped before you signed in to Devin".into());
         }
-        if started.elapsed() > SIGN_IN_LIMIT {
+        let Some(left) = SIGN_IN_LIMIT.checked_sub(started.elapsed()) else {
             return Err(format!(
                 "you didn't sign in to Devin within {} minutes; run Sign in to Devin again",
                 SIGN_IN_LIMIT.as_secs() / 60
             ));
+        };
+        let step = format!(
+            "Waiting for you to sign in to Devin at {devin_url} in the Chrome window Rotom \
+             opened ({} min left)",
+            left.as_secs().div_ceil(60)
+        );
+        if step != shown {
+            progress(&step);
+            shown = step;
         }
         std::thread::sleep(cua::tick() * 2);
-        signed_in = match browser.read("semantic_v2") {
-            Ok(page) if refusal(&page).is_none() && on_devin(&page) && !signed_out(&page) => {
+        let look = browser.read("semantic_v2");
+        if let Ok(page) = &look
+            && refusal(page).is_none()
+        {
+            signed_in = if on_devin(page, &browser.devin) && !signed_out(page) {
                 signed_in + 1
-            }
-            _ => 0,
+            } else {
+                0
+            };
+            continue;
+        }
+        // The read failed: find out whether Chrome still has a window.
+        let saw_signed_in = signed_in > 0;
+        signed_in = 0;
+        let Ok(windows) = browser.windows() else {
+            continue;
         };
+        if windows.is_empty() {
+            if saw_signed_in {
+                break;
+            }
+            return Err(
+                "You closed Rotom's Chrome window before Rotom saw you signed in; run \
+                 Sign in to Devin again"
+                    .into(),
+            );
+        }
+        let elsewhere = look
+            .as_ref()
+            .is_ok_and(|page| page["refusal"]["code"] == "browser_origin_outside_scope");
+        if !elsewhere {
+            progress("Finding the Chrome window Rotom opened again");
+            shown.clear();
+            let mut why = String::new();
+            let _ = browser.bind_one(&windows, &mut why);
+        }
     }
     // The next poll reads the pages that were signed out again, rather than an hour later.
     let _ = std::fs::remove_file(state.join(state::DEVIN_PAGES));
     drop(browser);
     println!("Signed in to Devin in Rotom's Chrome; the next poll reads Devin's pages with it.");
     Ok(())
+}
+
+/// Shows `step` in Prompting Time while the action runs, and on stderr.
+fn progress(step: &str) {
+    let _ = prompting_time_plugin::progress::report(step);
+    eprintln!("{step}");
 }
 
 /// `answer` from `tool`, or why Cua refused it.
@@ -308,14 +385,17 @@ fn signed_out(snapshot: &Value) -> bool {
         || outline.contains("button \"Log in\"")
 }
 
-/// Whether a `semantic_v2` snapshot is a loaded page on app.devin.ai, not its login page.
-fn on_devin(snapshot: &Value) -> bool {
+/// Whether a `semantic_v2` snapshot is a loaded page at `devin`, such as `https://app.devin.ai`,
+/// and not one of its sign-in pages: `/login`, `/signup`, or `/auth/…`, which an enterprise
+/// deployment's sign-in passes through.
+fn on_devin(snapshot: &Value, devin: &str) -> bool {
     let url = snapshot["page"]["url"].as_str().unwrap_or_default();
-    let path = url.strip_prefix(DEVIN).unwrap_or("/login");
+    let path = url.strip_prefix(devin).unwrap_or("/login");
     let outline = snapshot["outline"].as_str().unwrap_or_default();
     (path.is_empty() || path.starts_with(['/', '?', '#']))
         && !path.starts_with("/login")
         && !path.starts_with("/signup")
+        && !path.starts_with("/auth")
         && !outline.trim().is_empty()
 }
 
@@ -371,6 +451,7 @@ mod tests {
     #[test]
     fn only_a_loaded_page_on_devin_counts_as_signed_in() {
         let page = |url: &str, outline: &str| json!({"page": {"url": url}, "outline": outline});
+        let on_devin = |page: &Value| on_devin(page, "https://app.devin.ai");
         assert!(on_devin(&page(
             "https://app.devin.ai/",
             "- heading \"Home\""
@@ -389,5 +470,27 @@ mod tests {
         )));
         assert!(!on_devin(&page("https://app.devin.ai/", "")));
         assert!(!on_devin(&page("https://accounts.google.com/", "- x")));
+    }
+
+    #[test]
+    fn an_enterprise_hosts_auth_pages_are_not_signed_in_and_its_org_page_is() {
+        let page = |url: &str| json!({"page": {"url": url}, "outline": "- heading \"x\""});
+        let host = "https://example.devinenterprise.com";
+        assert!(on_devin(&page(&format!("{host}/org/example-org")), host));
+        assert!(on_devin(&page(&format!("{host}/")), host));
+        for path in [
+            "/auth/login?state=x",
+            "/auth/callback?code=x",
+            "/login",
+            "/signup",
+        ] {
+            assert!(!on_devin(&page(&format!("{host}{path}")), host), "{path}");
+        }
+        // Another Devin host isn't the one Rotom opened.
+        assert!(!on_devin(&page("https://app.devin.ai/org/x"), host));
+        assert!(!on_devin(
+            &page(&format!("{host}.evil.example/org/x")),
+            host
+        ));
     }
 }

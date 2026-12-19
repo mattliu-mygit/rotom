@@ -5,14 +5,18 @@
 //! sorts newest first, and keeps the messages whose `ts` is at or after `since`. Slack returns one
 //! match for messages "in close proximity", and its docs don't say how soon a new message becomes
 //! searchable; the poll's look-back (`poll.rs`) covers the second.
+//!
+//! Rotom searches for session links on app.devin.ai and, when the `devin_url` setting names
+//! another of Devin's hosts, such as `example.devinenterprise.com`, on that one too, one search
+//! each, since Slack's search has no documented OR. A message both find comes twice; the poll
+//! skips a message that already has a task, so it makes one.
 
 use jiff::{Timestamp, ToSpan};
 use serde_json::Value;
 
 use super::{Error, Slack};
+use crate::devin_host;
 
-/// What Rotom searches for: Matt's messages that mention a Devin session link.
-const QUERY: &str = "from:me \"app.devin.ai/sessions\"";
 /// Matches per page, Slack's maximum.
 const PAGE_SIZE: &str = "100";
 /// At most this many pages per poll, newest first; older matches wait for the next poll.
@@ -30,20 +34,37 @@ pub struct Message {
     pub text: String,
 }
 
-/// Matt's messages with Devin session links sent at or after `since`, newest first.
-pub fn devin_link_messages(slack: &Slack, since: Timestamp) -> Result<Vec<Message>, Error> {
+/// Matt's messages with Devin session links on app.devin.ai or `devin_url`'s host sent at or
+/// after `since`, newest first for each host.
+pub fn devin_link_messages(
+    slack: &Slack,
+    since: Timestamp,
+    devin_url: &str,
+) -> Result<Vec<Message>, Error> {
     let day = (since - 48.hours())
         .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .date()
         .to_string();
-    let query = format!("{QUERY} after:{day}");
+    let mut hosts = vec![devin_host::APP];
+    hosts.extend(devin_host::of_origin(devin_url).filter(|host| *host != devin_host::APP));
+    let mut messages = Vec::new();
+    for host in hosts {
+        // What Rotom searches for: Matt's messages that mention a Devin session link.
+        let query = format!("from:me \"{host}/sessions\" after:{day}");
+        messages.extend(search(slack, &query, since)?);
+    }
+    Ok(messages)
+}
+
+/// The messages `query` finds sent at or after `since`, newest first.
+fn search(slack: &Slack, query: &str, since: Timestamp) -> Result<Vec<Message>, Error> {
     let mut messages = Vec::new();
     for page in 1..=MAX_PAGES {
         let page_text = page.to_string();
         let answer = slack.call(
             "search.messages",
             &[
-                ("query", &query),
+                ("query", query),
                 ("sort", "timestamp"),
                 ("sort_dir", "desc"),
                 ("count", PAGE_SIZE),

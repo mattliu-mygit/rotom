@@ -4,10 +4,12 @@
 //!    `GET /v3/organizations/{org}/sessions/devin-<id>` returns `pull_requests: [{pr_url}]`. The
 //!    token must have created the session, hold `session.view` on it, or have `ViewOrgSessions`.
 //! 2. GitHub's search through Matt's `gh` login: `gh search prs <id>`, keeping only the pull
-//!    requests whose description holds the session's exact URL, which Devin writes as "Link to
-//!    Devin session: https://app.devin.ai/sessions/<id>".
-//! 3. Devin's session page, read in Rotom's own Chrome through its Cua daemon (`cua_steps.rs`),
-//!    when neither found one, and at most once an hour per session: `devin-pages.json` in the
+//!    requests whose description holds the session's exact URL on any of Devin's hosts
+//!    (`devin_host.rs`), which Devin writes as "Link to Devin session:
+//!    https://app.devin.ai/sessions/<id>", or on an enterprise deployment
+//!    "https://example.devinenterprise.com/sessions/<id>".
+//! 3. Devin's session page at the `devin_url` setting's address, read in Rotom's own Chrome
+//!    through its Cua daemon (`cua_steps.rs`), when neither found one, and at most once an hour per session: `devin-pages.json` in the
 //!    state folder keeps each session's last read and what it found, which later lookups within
 //!    the hour reuse.
 //!
@@ -27,7 +29,7 @@ use ureq::Agent;
 use crate::cua::StartError;
 use crate::cua_steps::{Browser, Page};
 use crate::settings::Settings;
-use crate::{child, http, secrets, signals, state};
+use crate::{child, devin_host, http, secrets, signals, state};
 
 const API: &str = "https://api.devin.ai";
 /// How many of GitHub's search results Rotom reads; Devin's own pull requests for a session come
@@ -50,6 +52,8 @@ pub struct Devin {
 /// one draft's facts, starts it at most once.
 pub struct Lookup<'a> {
     state: &'a Path,
+    /// The address Rotom's Chrome reads session pages at, the `devin_url` setting.
+    devin_url: String,
     /// Devin's API; None without a token, which skips it.
     api: crate::Result<Option<Devin>>,
     /// Rotom's Chrome once a lookup needed it, or why it couldn't start.
@@ -61,6 +65,7 @@ impl<'a> Lookup<'a> {
     pub fn new(state: &'a Path, settings: &Settings) -> Lookup<'a> {
         Lookup {
             state,
+            devin_url: settings.devin_url.clone(),
             api: Devin::from_keychain(settings),
             browser: None,
             answers: BTreeMap::new(),
@@ -131,7 +136,7 @@ impl<'a> Lookup<'a> {
             return Err("Rotom was stopped before it read Devin's page in Chrome".into());
         }
         if self.browser.is_none() {
-            self.browser = match Browser::open(self.state) {
+            self.browser = match Browser::open(self.state, &self.devin_url) {
                 Ok(browser) => Some(Ok(browser)),
                 Err(StartError::Busy) => {
                     return Err(
@@ -245,13 +250,15 @@ fn github(session: &str) -> crate::Result<Vec<String>> {
     Ok(prs)
 }
 
-/// Whether `text` holds `session`'s URL, `app.devin.ai/sessions/<session>` not followed by more of
-/// an ID, so `abc` isn't found in a link to `abcdef`.
+/// Whether `text` holds `session`'s URL, `<host>/sessions/<session>` on one of Devin's hosts,
+/// such as `app.devin.ai` or `example.devinenterprise.com`, not followed by more of an ID, so
+/// `abc` isn't found in a link to `abcdef`.
 fn links_session(text: &str, session: &str) -> bool {
-    let url = format!("app.devin.ai/sessions/{session}");
-    text.match_indices(&url).any(|(at, _)| {
-        !text[at + url.len()..]
-            .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    let path = format!("/sessions/{session}");
+    text.match_indices(&path).any(|(at, _)| {
+        devin_host::is_devin(devin_host::ending(&text[..at]))
+            && !text[at + path.len()..]
+                .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     })
 }
 
@@ -360,8 +367,33 @@ mod tests {
         ));
         assert!(!links_session(&format!("mentions {id} in passing"), id));
         assert!(!links_session(
+            &format!("https://evil.example/sessions/{id}"),
+            id
+        ));
+        assert!(!links_session(
             "https://app.devin.ai/sessions/0123456789abcdef",
             id
         ));
+    }
+
+    #[test]
+    fn the_exact_session_url_on_an_enterprise_host_links_a_session() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let host = "https://example.devinenterprise.com";
+        assert!(links_session(
+            &format!("Link to Devin session: {host}/sessions/{id}\nRequested by: someone"),
+            id
+        ));
+        assert!(!links_session(&format!("{host}/sessions/{id}ff"), id));
+        for other in [
+            "https://devinenterprise.com",
+            "https://a.b.devinenterprise.com",
+            "https://example.devinenterprise.com.evil.example",
+        ] {
+            assert!(
+                !links_session(&format!("{other}/sessions/{id}"), id),
+                "{other}"
+            );
+        }
     }
 }
