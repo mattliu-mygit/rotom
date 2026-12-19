@@ -698,3 +698,35 @@ fn done_and_the_task_page_take_a_stopped_draft_as_its_row_shows_it() {
     rotom.ok(&["done", "--item", &id]);
     assert_eq!(task(&rotom, &id)["state"], "done");
 }
+
+#[test]
+fn the_poll_takes_a_stopped_draft_as_the_open_ping_its_row_shows() {
+    let World { rotom, slack, .. } = world();
+    let ask = slack.post_as(OTHER, &TEAM, 1, "<@U0000000001> read me?");
+    slack.ping("at_user", &ask);
+    let parent = slack.post_as(OTHER, &TEAM, 3, "a thread");
+    slack.reply_as(OTHER, &TEAM, &parent, "first reply");
+    slack.follow(&TEAM, &parent, false);
+    rotom.poll_once();
+    let thread = format!("thread-{}-{}", TEAM.id, parent.replace('.', "-"));
+    let (ask_id, before) = (ping_id(&ask), task(&rotom, &thread)["ts"].clone());
+    for id in [&ask_id, &thread] {
+        let mut stuck = task(&rotom, id);
+        stuck["state"] = "drafting".into();
+        stuck["updated_at"] = "2026-01-01T00:00:00Z".into();
+        fs::write(
+            rotom.state.join(format!("tasks/{id}.json")),
+            stuck.to_string(),
+        )
+        .unwrap();
+    }
+
+    // Read in Slack, the stopped draft's ping closes; a newer reply moves the thread's.
+    slack.read(&ask);
+    slack.reply_as(OTHER, &TEAM, &parent, "a newer reply");
+    rotom.poll_once();
+    assert_eq!(task(&rotom, &ask_id)["state"], "done");
+    let moved = task(&rotom, &thread);
+    assert_eq!(moved["state"], "open");
+    assert_ne!(moved["ts"], before);
+}

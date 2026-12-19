@@ -289,9 +289,10 @@ fn task_id(ping: &slack::Ping) -> String {
 }
 
 /// Whether `ping` moves its thread's or DM's task `old` to its message: when the message is newer
-/// than the one `old` shows, and `old` is open or done. A skipped task stays as Matt left it.
+/// than the one `old` shows, and `old` is open or done as its row shows it. A skipped task stays as
+/// Matt left it.
 fn moves(ping: &slack::Ping, old: &Task) -> bool {
-    matches!(old.state, State::Open | State::Done)
+    matches!(crate::draft::acting_state(old), State::Open | State::Done)
         && slack::ts_order(&ping.ts) > slack::ts_order(&old.ts)
 }
 
@@ -311,7 +312,7 @@ fn close_read(
             _ => activity,
         };
         if task.kind != Kind::Ping
-            || task.state != State::Open
+            || crate::draft::acting_state(&task) != State::Open
             || !read_whole
             || listed.contains(&task.id)
         {
