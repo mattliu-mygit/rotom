@@ -40,14 +40,20 @@ pub fn of_origin(url: &str) -> Option<&str> {
 }
 
 /// The address of Devin's API for the web app at `devin_url`: `https://api.devin.ai` for
-/// app.devin.ai, and a dedicated deployment's own `https://api.<name>.devinenterprise.com`, as
-/// Devin's enterprise quick start says to use in place of api.devin.ai.
+/// app.devin.ai, `https://api.devinenterprise.com` for the shared enterprise app at
+/// app.devinenterprise.com, and a dedicated deployment's own
+/// `https://api.<name>.devinenterprise.com`, as Devin's enterprise quick start says to use in
+/// place of api.devin.ai.
 pub fn api_of(devin_url: &str) -> String {
     match of_origin(devin_url) {
-        Some(host) if host != APP => format!("https://api.{host}"),
-        _ => "https://api.devin.ai".to_owned(),
+        Some(APP) | None => "https://api.devin.ai".to_owned(),
+        Some(SHARED_ENTERPRISE) => "https://api.devinenterprise.com".to_owned(),
+        Some(host) => format!("https://api.{host}"),
     }
 }
+
+/// The enterprise web app Devin hosts for customers without a dedicated deployment.
+const SHARED_ENTERPRISE: &str = "app.devinenterprise.com";
 
 #[cfg(test)]
 mod tests {
@@ -56,6 +62,10 @@ mod tests {
     #[test]
     fn a_dedicated_deployment_has_its_own_api_address() {
         assert_eq!(api_of("https://app.devin.ai"), "https://api.devin.ai");
+        assert_eq!(
+            api_of("https://app.devinenterprise.com"),
+            "https://api.devinenterprise.com"
+        );
         assert_eq!(
             api_of("https://example.devinenterprise.com/"),
             "https://api.example.devinenterprise.com"
