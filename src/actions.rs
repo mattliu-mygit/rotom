@@ -34,7 +34,8 @@ pub fn skip(id: &str) -> Result<()> {
     Ok(())
 }
 
-/// `done --item <id>`: moves an open ping to Done, as handled. Slack is left as it is, so the
+/// `done --item <id>`: moves an open ping, or one whose draft failed or stopped, to Done, as
+/// handled, as its row offers. Slack is left as it is, so the
 /// message may still show as unread there; the ping's file keeps it done at the next poll, until a
 /// newer message in its thread or DM moves it back to Pings.
 pub fn done(id: &str) -> Result<()> {
@@ -43,7 +44,10 @@ pub fn done(id: &str) -> Result<()> {
     if task.kind != Kind::Ping {
         return Err(format!("task {id} is a link swap; Send or Skip it instead"));
     }
-    if task.state != State::Open {
+    if !matches!(
+        crate::draft::acting_state(&task),
+        State::Open | State::Failed
+    ) {
         return Err(format!("task {id} is already {}", task.state.name()));
     }
     task.state = State::Done;

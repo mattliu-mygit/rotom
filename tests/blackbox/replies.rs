@@ -664,3 +664,34 @@ fn a_ping_left_redrafting_by_a_killed_process_can_be_edited_and_sent_as_ready() 
         "On it, looking now.\n_sent by Rotom AI_"
     );
 }
+
+#[test]
+fn done_takes_a_ping_whose_draft_failed_or_stopped_as_its_row_offers() {
+    let World { rotom, slack, .. } = world();
+    for (n, state, updated_at) in [
+        (1, "failed", "2026-01-01T00:00:00Z"),
+        (2, "drafting", "2026-01-01T00:00:00Z"),
+    ] {
+        let ask = slack.post_as(OTHER, &TEAM, n, &format!("<@U0000000001> question {n}?"));
+        slack.ping("at_user", &ask);
+        rotom.poll_once();
+        let id = ping_id(&ask);
+        let mut stuck = task(&rotom, &id);
+        stuck["state"] = state.into();
+        stuck["updated_at"] = updated_at.into();
+        fs::write(
+            rotom.state.join(format!("tasks/{id}.json")),
+            stuck.to_string(),
+        )
+        .unwrap();
+        assert!(
+            row(&rotom, &id)["actions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("done")),
+            "{state}"
+        );
+        rotom.ok(&["done", "--item", &id]);
+        assert_eq!(task(&rotom, &id)["state"], "done", "{state}");
+    }
+}
