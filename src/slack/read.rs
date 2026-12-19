@@ -72,6 +72,64 @@ pub fn message(
     }))
 }
 
+/// The most messages `conversation` reads for a draft: a thread's first ones, or a DM's newest.
+const CONVERSATION_LIMIT: usize = 50;
+
+/// A message of a conversation a draft reads.
+pub struct Said {
+    /// Who sent it; None for a bot's message without a user.
+    pub user: Option<String>,
+    pub ts: String,
+    pub text: String,
+}
+
+/// What a reply to the message `ts` in `channel` answers, oldest first: the thread under
+/// `thread_ts`, or under `ts` when it has replies, its first `CONVERSATION_LIMIT` messages; for a
+/// DM's message outside a thread, `dm`, the DM's newest messages up to it instead.
+pub fn conversation(
+    slack: &Slack,
+    channel: &str,
+    ts: &str,
+    thread_ts: Option<&str>,
+    dm: bool,
+) -> Result<Vec<Said>, Error> {
+    let limit = CONVERSATION_LIMIT.to_string();
+    let answer = if dm && thread_ts.is_none() {
+        slack.call(
+            "conversations.history",
+            &[
+                ("channel", channel),
+                ("latest", ts),
+                ("inclusive", "true"),
+                ("limit", &limit),
+            ],
+        )?
+    } else {
+        slack.call(
+            "conversations.replies",
+            &[
+                ("channel", channel),
+                ("ts", thread_ts.unwrap_or(ts)),
+                ("limit", &limit),
+            ],
+        )?
+    };
+    let mut said: Vec<Said> = answer["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|message| {
+            Some(Said {
+                user: message["user"].as_str().map(str::to_owned),
+                ts: message["ts"].as_str()?.to_owned(),
+                text: message["text"].as_str()?.to_owned(),
+            })
+        })
+        .collect();
+    said.sort_by_key(|message| super::ts_order(&message.ts));
+    Ok(said)
+}
+
 /// The names of people (`users.info`) and conversations (`conversations.info`), each asked once
 /// per poll. When Slack can't say, for a reason other than the session, the name is the ID, so one
 /// failed lookup doesn't drop a ping.

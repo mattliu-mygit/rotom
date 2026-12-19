@@ -6,10 +6,15 @@
 //! after Done or Skip, so it stays done while Slack lists nothing newer, and a skipped one stays
 //! skipped. An open ping Slack no longer lists as unread is moved to done by the poll.
 //!
+//! A ping goes `open` → `drafting` → `ready` when Matt chooses Reply (`draft.rs`), and `ready` →
+//! `done` when he sends the draft (`send.rs`); a poll's judge may give an open ping a suggestion
+//! first (`judge.rs`).
+//!
 //! `rotom run` and the actions each rewrite a task file whole, without a lock. The poll changes
-//! `failed` tasks and `open` and `done` pings, and the actions change `ready`, `failed`, and `open`
-//! ones, so a Skip on a failed task while a poll retries it, or a Done or Skip on a ping while a
-//! poll updates it, can lose to the poll's write. Add a lock if that shows up.
+//! `failed` link swaps and `open` and `done` pings, and the actions change `ready`, `failed`,
+//! `open`, and `drafting` ones, so a Skip on a failed task while a poll retries it, or a Done,
+//! Skip, or Reply on a ping while a poll updates or judges it, can lose to the poll's write. Add a
+//! lock if that shows up.
 
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -70,8 +75,10 @@ pub enum State {
     Done,
     /// Matt chose Skip; Rotom leaves it alone.
     Skipped,
-    /// A ping waiting in Pings until Matt marks it Done or skips it, or reads it in Slack.
+    /// A ping waiting in Pings until Matt marks it Done or skips it, replies, or reads it in Slack.
     Open,
+    /// A ping whose reply an agent is drafting (`draft.rs`).
+    Drafting,
 }
 
 impl State {
@@ -83,6 +90,7 @@ impl State {
             State::Done => "done",
             State::Skipped => "skipped",
             State::Open => "open",
+            State::Drafting => "drafting",
         }
     }
 }
@@ -94,6 +102,24 @@ pub struct Link {
     pub url: String,
     pub session: String,
     pub pr: Option<String>,
+}
+
+/// What the AI judge suggests doing with a ping (`judge.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(rename = "SuggestedAction")]
+pub enum Suggested {
+    /// Matt should reply; the row offers Reply in Suggested replies.
+    Reply,
+    /// Nothing to do but read it.
+    None,
+}
+
+/// The judge's suggestion for a ping, and why, in the model's words.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct Suggestion {
+    pub action: Suggested,
+    pub why: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -129,9 +155,31 @@ pub struct Task {
     /// Why the poll moved this ping to Done; None while it's open, or when Matt moved it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<Closed>,
+    /// A ping's suggestion from the judge of the poll that found it; None until a judge answered
+    /// for it, and for a ping no judge was asked about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<Suggestion>,
+    /// A ping's reply as drafted, or as Matt last saved it on the page; what `send` posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    /// The `ts` of the reply `send` posted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_ts: Option<String>,
     /// RFC 3339.
     pub created_at: String,
     pub updated_at: String,
+}
+
+impl Task {
+    /// The thread a reply to this ping goes in: the ping's thread, or a new one under its message;
+    /// None for a DM's message outside a thread, which is answered in the DM itself.
+    pub fn reply_thread(&self) -> Option<&str> {
+        match (&self.thread_ts, self.reason) {
+            (Some(thread_ts), _) => Some(thread_ts),
+            (None, Some(Reason::Dm)) => None,
+            (None, _) => Some(&self.ts),
+        }
+    }
 }
 
 /// The ID of the link swap for the message `ts` in `channel`.

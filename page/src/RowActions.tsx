@@ -1,12 +1,15 @@
 import { For, Show } from "solid-js";
 import { Button } from "solid-ditto";
 import type { TaskView } from "./api.gen";
-import type { PageStore, RowAction } from "./store";
+import type { PageStore, RowAction, TaskAction } from "./store";
 
-const LABELS: Record<RowAction, string> = { send: "Send…", skip: "Skip", open: "Open", done: "Done" };
+const LABELS: Record<RowAction, string> = { send: "Send…", reply: "Reply", redraft: "Redraft", skip: "Skip", open: "Open", done: "Done" };
 
-const RUNNING: Record<RowAction, string> = {
+const RUNNING: Record<TaskAction, string> = {
   send: "Waiting for your confirmation in Prompting Time…",
+  reply: "Drafting… This can take a few minutes.",
+  redraft: "Drafting… This can take a few minutes.",
+  "edit-draft": "Saving the draft…",
   skip: "Skipping…",
   open: "Opening in Slack…",
   done: "Marking done…",
@@ -14,10 +17,11 @@ const RUNNING: Record<RowAction, string> = {
 
 const isRowAction = (action: string): action is RowAction => Object.hasOwn(LABELS, action);
 
-/** The row actions status gives the task, as buttons, and what became of the last one. Send runs
- * only after Prompting Time's confirmation. */
-export function RowActions(props: { task: TaskView; store: PageStore }) {
-  const actions = () => props.task.row.actions.filter(isRowAction);
+/** The row actions status gives the task, as buttons, less those in `omit`, which the page offers
+ * elsewhere, and what became of the last action on it. Send runs only after Prompting Time's
+ * confirmation. */
+export function RowActions(props: { task: TaskView; store: PageStore; omit?: readonly RowAction[] }) {
+  const actions = () => props.task.row.actions.filter(isRowAction).filter((action) => !props.omit?.includes(action));
   const outcome = () => props.store.state.outcomes[props.task.id];
   const running = () => outcome()?.state === "running";
   const words = () => {
@@ -33,7 +37,7 @@ export function RowActions(props: { task: TaskView; store: PageStore }) {
         <div class="r-buttons">
           <For each={actions()}>
             {(action) => (
-              <Button variant={action === "send" ? "primary" : "plain"} disabled={running()} onClick={() => void props.store.act(action, props.task.id)}>
+              <Button variant={action === "send" || (action === "reply" && props.task.row.group === "suggested") ? "primary" : "plain"} disabled={running()} onClick={() => void props.store.act(action, props.task.id)}>
                 {LABELS[action]}
               </Button>
             )}

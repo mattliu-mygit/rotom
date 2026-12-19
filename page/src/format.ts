@@ -30,6 +30,11 @@ const ACTIONS: Record<string, string> = {
   skip: "Skipped",
   done: "Marked done",
   read_in_slack: "Read in Slack, so moved to Done",
+  judge: "Judged the new pings",
+  suggest: "Suggested a reply",
+  reply: "Drafted a reply",
+  redraft: "Drafted the reply again",
+  edit_draft: "Saved your edit of the draft",
 };
 
 /** What a log entry says Rotom did, such as "Sent", or "Send failed: <why>". */

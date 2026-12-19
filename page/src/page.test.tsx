@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import manifest from "../../prompting-time-plugin.json";
 import type { LogResponse, TaskView } from "./api.gen";
 import { GROUPS } from "./Digest";
-import { donePing, entry, failedSwap, logOf, openPing, readySwap, taskAnswer, tasksOf } from "./fixtures";
+import { donePing, draftedPing, entry, failedSwap, logOf, openPing, readySwap, suggestedPing, taskAnswer, tasksOf } from "./fixtures";
 import { renderWithFakeHost } from "./test/host";
 
 /** The fake Rotom's read actions over `tasks`, counting each call by action. */
@@ -151,6 +151,107 @@ describe("a task's page", () => {
   it("says why when Rotom has no such task", async () => {
     const { container } = renderWithFakeHost({ actions: rotom([]).actions, openOnReady: "/tasks/swap-C9-9" });
     expect(await within(container).findByRole("alert")).toHaveTextContent("rotom: Rotom has no task swap-C9-9");
+  });
+});
+
+describe("replies", () => {
+  it("lists a suggested reply in Needs you, with Reply first, which drafts one", async () => {
+    const replied: string[][] = [];
+    const fake = rotom([openPing, suggestedPing, draftedPing]);
+    const { container } = renderWithFakeHost({ actions: { ...fake.actions, reply: (args) => (replied.push(args), "Drafted a reply to Cy in #team; edit it on Rotom's page, or Send it.\n") } });
+    await within(container).findByText(suggestedPing.row.title);
+    expect(headings(container)).toEqual(["Ready to send", "Suggested replies", "Pings"]);
+    const row = rowOf(container, suggestedPing.row.title);
+    const reply = within(row).getByRole("button", { name: "Reply" });
+    expect(within(row).queryAllByRole("button").map((button) => button.textContent).slice(1)).toEqual(["Reply", "Open", "Done", "Skip"]);
+    expect(within(rowOf(container, draftedPing.row.title)).queryAllByRole("button").map((button) => button.textContent).slice(1)).toEqual(["Send…", "Redraft", "Open", "Skip"]);
+    fireEvent.click(reply);
+    await within(row).findByText(/Drafted a reply to Cy/);
+    expect(replied).toEqual([["--item", suggestedPing.id]]);
+  });
+
+  it("edits a draft, saves it, and sends it after Prompting Time's confirmation", async () => {
+    const fake = rotom([{ ...draftedPing }]);
+    const calls: { action: string; args: string[] }[] = [];
+    const { container } = renderWithFakeHost({
+      actions: {
+        ...fake.actions,
+        "edit-draft": (args) => {
+          calls.push({ action: "edit-draft", args });
+          fake.tasks[0] = { ...fake.tasks[0], draft: args[3], row: { ...fake.tasks[0].row, detail: args[3] } };
+          return "Saved the draft; Slack is unchanged.\n";
+        },
+        send: (args) => (calls.push({ action: "send", args }), "Replied in a DM.\n"),
+      },
+      confirmActions: ["send"],
+      confirm: (action, args) => (calls.push({ action: `confirm ${action}`, args }), true),
+      openOnReady: `/tasks/${draftedPing.id}`,
+    });
+    const box = (await within(container).findByRole("textbox", { name: "Draft reply" })) as HTMLTextAreaElement;
+    expect(box.value).toBe(draftedPing.draft);
+    // The detail offers Send… and Redraft beside the draft, not twice.
+    expect(within(container).getAllByRole("button", { name: "Send…" })).toHaveLength(1);
+    const save = within(container).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    fireEvent.input(box, { target: { value: "- Here: <https://github.com/o/r/pull/7>, merging today" } });
+    await within(container).findByText(/You have unsaved changes\./);
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await within(container).findByText("Saved the draft; Slack is unchanged.");
+    expect(calls).toEqual([{ action: "edit-draft", args: ["--item", draftedPing.id, "--", "- Here: <https://github.com/o/r/pull/7>, merging today"] }]);
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(box.value).toBe("- Here: <https://github.com/o/r/pull/7>, merging today");
+
+    fireEvent.click(within(container).getByRole("button", { name: "Send…" }));
+    await within(container).findByText("Replied in a DM.");
+    expect(calls.slice(1)).toEqual([
+      { action: "confirm send", args: ["--item", draftedPing.id] },
+      { action: "send", args: ["--item", draftedPing.id] },
+    ]);
+    expect(container.textContent).toContain('Send posts it as you in a DM, with the last line "sent by Rotom AI".');
+  });
+
+  it("saves an unsaved edit before Send…, and sends nothing when the save fails", async () => {
+    const fake = rotom([{ ...draftedPing }]);
+    const calls: string[] = [];
+    let refuse = true;
+    const { container } = renderWithFakeHost({
+      actions: {
+        ...fake.actions,
+        "edit-draft": (args) => {
+          calls.push(`edit-draft ${args[3]}`);
+          if (refuse) throw new CallError("rotom: the draft is empty", { stage: "run", exit_code: 1, stderr: "rotom: the draft is empty\n" });
+          return "Saved the draft; Slack is unchanged.\n";
+        },
+        send: () => (calls.push("send"), "Replied in a DM.\n"),
+      },
+      confirmActions: ["send"],
+      confirm: () => true,
+      openOnReady: `/tasks/${draftedPing.id}`,
+    });
+    const box = await within(container).findByRole("textbox", { name: "Draft reply" });
+    fireEvent.input(box, { target: { value: "Edited" } });
+    fireEvent.click(within(container).getByRole("button", { name: "Send…" }));
+    await within(container).findByText("rotom: the draft is empty");
+    expect(calls).toEqual(["edit-draft Edited"]);
+    refuse = false;
+    fireEvent.click(within(container).getByRole("button", { name: "Send…" }));
+    await within(container).findByText("Replied in a DM.");
+    expect(calls).toEqual(["edit-draft Edited", "edit-draft Edited", "send"]);
+  });
+
+  it("redrafts with the note typed", async () => {
+    const redrafts: string[][] = [];
+    const { container } = renderWithFakeHost({
+      actions: { ...rotom([draftedPing]).actions, redraft: (args) => (redrafts.push(args), "Drafted a reply to Di in a DM; edit it on Rotom's page, or Send it.\n") },
+      openOnReady: `/tasks/${draftedPing.id}`,
+    });
+    const note = await within(container).findByRole("textbox", { name: /Note for a redraft/ });
+    fireEvent.input(note, { target: { value: " shorter " } });
+    fireEvent.click(within(container).getByRole("button", { name: "Redraft" }));
+    await within(container).findByText(/Drafted a reply to Di/);
+    expect(redrafts).toEqual([["--item", draftedPing.id, "--note", "shorter"]]);
   });
 });
 

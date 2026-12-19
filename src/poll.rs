@@ -14,7 +14,13 @@
 //! message, and back to Pings from Done, though not from Skip. An open ping Slack no longer lists
 //! moves to Done as read in Slack, once Rotom read every view that could list it to the end. Rotom
 //! marks nothing read in Slack. A failure here is recorded in `slack-pings-problem`, which `status`
-//! shows as a blocker, and never undoes the link swap's tasks or its cursor.
+//! shows as a blocker, and never undoes the link swap's tasks or its cursor. Only an open ping
+//! closes as read in Slack, with or without a suggestion: one being drafted, or with a draft ready,
+//! stays for Matt to send or skip.
+//!
+//! The judge, last: one model call on the pings this poll wrote, when it wrote any, suggesting
+//! which need a reply (`judge.rs`). Its failure is a problem in the report; the pings stay without
+//! a suggestion, and later polls don't ask about them again.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -28,7 +34,7 @@ use crate::signin::{self, Why};
 use crate::slack::read::{self, Names};
 use crate::slack::{self, Slack, activity, search, threads};
 use crate::tasks::{self, Closed, Kind, Link, Reason, State, Task};
-use crate::{Result, log, rules, state};
+use crate::{Result, judge, log, rules, state};
 
 /// How far before the cursor a poll keeps messages, for Slack's indexing delay.
 const LOOK_BACK: SignedDuration = SignedDuration::from_hours(1);
@@ -51,6 +57,9 @@ pub struct Report {
     pub added: usize,
     /// What failed without stopping the rest, such as one Slack view.
     pub problems: Vec<String>,
+    /// The IDs of the pings this poll wrote, new ones and threads or DMs moved to a newer
+    /// message, which its judge reads.
+    pub fresh: Vec<String>,
 }
 
 /// Polls Slack. It fails when Slack can't be read at all: no session, or Slack refused it.
@@ -63,6 +72,7 @@ pub fn poll(state: &Path, settings: &Settings) -> Result<Report> {
     let mut report = Report {
         added: 0,
         problems: Vec::new(),
+        fresh: Vec::new(),
     };
     match link_swap(state, settings, &slack, started) {
         Ok(added) => report.added += added,
@@ -74,6 +84,9 @@ pub fn poll(state: &Path, settings: &Settings) -> Result<Report> {
         Err(error) => report.problems.push(error.to_string()),
     }
     pings(state, settings, &slack, started, &mut report);
+    if let Err(problem) = judge::judge(state, settings, &report.fresh) {
+        report.problems.push(problem);
+    }
     Ok(report)
 }
 
@@ -124,6 +137,9 @@ fn link_swap(
             text: None,
             reaction: None,
             closed: None,
+            suggestion: None,
+            draft: None,
+            reply_ts: None,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -168,6 +184,7 @@ fn pings(
                 found.pings,
                 &mut room,
                 started,
+                &mut report.fresh,
             )
         });
         let added = match added {
@@ -205,8 +222,9 @@ fn pings(
 }
 
 /// Writes a ping task for each of `found` that has none yet, and moves a thread's or DM's task to
-/// a newer message, while `room` lasts. Returns how many tasks it added; on a failure, how many it
-/// added before it, and the failure.
+/// a newer message, while `room` lasts, adding each one's ID to `fresh`. Returns how many tasks it
+/// added; on a failure, how many it added before it, and the failure.
+#[allow(clippy::too_many_arguments)]
 fn add_pings(
     state: &Path,
     settings: &Settings,
@@ -215,6 +233,7 @@ fn add_pings(
     found: Vec<slack::Ping>,
     room: &mut usize,
     started: Timestamp,
+    fresh: &mut Vec<String>,
 ) -> std::result::Result<usize, (usize, slack::Error)> {
     let mut added = 0;
     for ping in found {
@@ -231,14 +250,16 @@ fn add_pings(
         if *room == 0 {
             break;
         }
-        let task = ping_task(settings, slack, names, id, ping, started).and_then(|mut task| {
-            if let Some(old) = &old {
-                task.created_at.clone_from(&old.created_at);
-            }
-            tasks::write(state, &task).map_err(slack::Error::Failed)
-        });
-        if let Err(error) = task {
-            return Err((added, error));
+        let task =
+            ping_task(settings, slack, names, id.clone(), ping, started).and_then(|mut task| {
+                if let Some(old) = &old {
+                    task.created_at.clone_from(&old.created_at);
+                }
+                tasks::write(state, &task).map_err(slack::Error::Failed)
+            });
+        match task {
+            Ok(()) => fresh.push(id),
+            Err(error) => return Err((added, error)),
         }
         *room -= 1;
         if old.is_none() {
@@ -338,6 +359,9 @@ fn ping_task(
         text: message.map(|message| message.text),
         reaction: ping.reaction,
         closed: None,
+        suggestion: None,
+        draft: None,
+        reply_ts: None,
         created_at: now.clone(),
         updated_at: now,
     })
@@ -394,7 +418,7 @@ fn retry_failed(state: &Path, devin: &Result<Devin>, now: Timestamp) -> Result<(
             .created_at
             .parse::<Timestamp>()
             .is_ok_and(|created| now.duration_since(created) < RETRY_FOR);
-        if task.state != State::Failed || !recent {
+        if task.kind != Kind::LinkSwap || task.state != State::Failed || !recent {
             continue;
         }
         let before = (task.state, task.problem.clone());

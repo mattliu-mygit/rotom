@@ -25,6 +25,41 @@ pub struct Settings {
     pub workspace_url: String,
     /// The Devin organization's ID, such as `org-abc123`; None until Matt sets it.
     pub devin_org: Option<String>,
+    /// The agent CLI the judge and the drafts run on (`agent.rs`).
+    pub ai: Ai,
+    /// The model the judge runs on; None is the CLI's own default.
+    pub judge_model: Option<String>,
+    /// The model the drafts run on; None is the CLI's own default.
+    pub draft_model: Option<String>,
+}
+
+/// The agent CLIs the `ai` setting offers, by the names the schema shows. Cursor's `agent` isn't
+/// one: eevee runs it once only with no tools, and a draft has read-only tools.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ai {
+    Claude,
+    Devin,
+    Codex,
+}
+
+impl Ai {
+    fn from_name(name: &str) -> Ai {
+        match name {
+            "Devin" => Ai::Devin,
+            "Codex CLI" => Ai::Codex,
+            "Claude Code" => Ai::Claude,
+            other => panic!("the schema allows no ai {other:?}"),
+        }
+    }
+
+    /// The name the settings give it, such as `Claude Code`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Ai::Claude => "Claude Code",
+            Ai::Devin => "Devin",
+            Ai::Codex => "Codex CLI",
+        }
+    }
 }
 
 impl Default for Settings {
@@ -43,12 +78,16 @@ fn from_values(values: &Map<String, Value>) -> Settings {
             .to_owned()
     };
     let devin_org = text("devin_org");
+    let model = |key: &str| Some(text(key)).filter(|model| !model.is_empty());
     Settings {
         poll_minutes: values["poll_minutes"]
             .as_i64()
             .expect("the schema makes poll_minutes an integer"),
         workspace_url: text("workspace_url").trim_end_matches('/').to_owned(),
         devin_org: (!devin_org.is_empty()).then_some(devin_org),
+        ai: Ai::from_name(&text("ai")),
+        judge_model: model("judge_model"),
+        draft_model: model("draft_model"),
     }
 }
 

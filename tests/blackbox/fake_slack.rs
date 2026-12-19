@@ -1,8 +1,8 @@
 //! A fake of the Slack Web API methods Rotom calls, on 127.0.0.1.
 //!
 //! The answers' shapes are written from Slack's public docs (auth.test, search.messages,
-//! conversations.history, conversations.replies, conversations.info, users.info, chat.update on
-//! docs.slack.dev), not recorded. `activity.feed` and `subscriptions.thread.getView` are internal
+//! conversations.history, conversations.replies, conversations.info, users.info, chat.update,
+//! chat.postMessage on docs.slack.dev), not recorded. `activity.feed` and `subscriptions.thread.getView` are internal
 //! methods of Slack's web client with no docs; their shapes come from open-source clients that call
 //! them: gammons/slk PR #109 and its sanitized `activity_feed.json`, gammons/slk's
 //! `ListThreadSubscriptions` and its tests, brady-zip's slack-bridge, and karbassi/slack-mcp issue
@@ -311,6 +311,18 @@ impl FakeSlack {
         message.text = text.to_owned();
     }
 
+    /// The `ts` and text of each message in `place`'s thread under `thread_ts`, or at its top
+    /// level when None, oldest first.
+    pub fn messages_in(&self, place: &Place, thread_ts: Option<&str>) -> Vec<(String, String)> {
+        let workspace = self.workspace.lock().unwrap();
+        workspace
+            .messages
+            .iter()
+            .filter(|m| m.channel == place.id && m.thread_ts.as_deref() == thread_ts)
+            .map(|m| (m.ts.clone(), m.text.clone()))
+            .collect()
+    }
+
     pub fn text(&self, ts: &str) -> String {
         let workspace = self.workspace.lock().unwrap();
         workspace
@@ -414,6 +426,30 @@ fn answer(workspace: &mut Workspace, request: &Request) -> Value {
             }
             message.text = field("text");
             json!({"ok": true, "channel": channel, "ts": ts, "text": message.text})
+        }
+        "chat.postMessage" => {
+            let channel = field("channel");
+            let Some(place) = workspace.messages.iter().find(|m| m.channel == channel) else {
+                return json!({"ok": false, "error": "channel_not_found"});
+            };
+            let (channel, channel_name, is_im) = (place.channel, place.channel_name, place.is_im);
+            workspace.next += 1;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
+            let ts = format!("{now}.{:06}", workspace.next);
+            let thread_ts = form.get("thread_ts").cloned();
+            workspace.messages.push(Message {
+                channel,
+                channel_name,
+                is_im,
+                user: ME,
+                ts: ts.clone(),
+                thread_ts,
+                text: field("text"),
+            });
+            json!({"ok": true, "channel": channel, "ts": ts, "message": {"text": field("text"), "user": ME, "ts": ts}})
         }
         "conversations.info" => {
             let channel = field("channel");

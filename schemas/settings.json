@@ -25,6 +25,30 @@
       "type": "string",
       "pattern": "^(org-[A-Za-z0-9_-]+)?$",
       "default": ""
+    },
+    "ai": {
+      "title": "AI",
+      "description": "The AI command-line tool that suggests which pings need a reply, once per poll with new pings, and drafts a reply when you choose Reply. Claude Code needs the claude command, signed in; Devin the devin command, signed in; Codex CLI OpenAI's codex command, signed in with codex login. Neither run gets your Slack session or Devin token, and neither can send: only Send does, after your confirmation.",
+      "enum": [
+        "Claude Code",
+        "Devin",
+        "Codex CLI"
+      ],
+      "default": "Claude Code"
+    },
+    "judge_model": {
+      "title": "Model for suggesting replies",
+      "description": "The model that reads each poll's new pings and suggests which need a reply, with no tools. Model names are the AI's own: Devin's add the thinking level, such as claude-opus-5-5-medium. Empty runs the AI's own default model.",
+      "type": "string",
+      "pattern": "^([^-\\s]\\S*)?$",
+      "default": ""
+    },
+    "draft_model": {
+      "title": "Model for drafting replies",
+      "description": "The model that drafts a reply when you choose Reply, with read-only tools. Model names are the AI's own, as above. Empty runs the AI's own default model.",
+      "type": "string",
+      "pattern": "^([^-\\s]\\S*)?$",
+      "default": ""
     }
   }
 }

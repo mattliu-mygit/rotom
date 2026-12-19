@@ -1,7 +1,7 @@
 //! `status`: Prompting Time's status format 2. Rotom's row says whether it runs, whether it is
 //! paused, how often it polls, and when it polls next, such as `Polling every 10 min · next
-//! 1:40 PM`. Each task is an item: ready and failed ones first, then open pings, then done ones,
-//! each newest first; past the first 50, Prompting Time's limit, the oldest done ones are left out
+//! 1:40 PM`. Each task is an item: ready, failed, and drafting ones, and pings the judge suggests
+//! replying to, first; then the other open pings, then done ones, each newest first; past the first 50, Prompting Time's limit, the oldest done ones are left out
 //! and `truncated` says so (the page lists them all). It reads files only, never Slack or the
 //! Keychain, since Prompting Time runs it often.
 
@@ -13,7 +13,7 @@ use jiff::tz::TimeZone;
 use prompting_time_plugin::run_lock;
 use prompting_time_plugin::status::{Agent, Blocker, Dot, Item, Status};
 
-use crate::tasks::{self, Kind, Reason, State, Task};
+use crate::tasks::{self, Kind, Reason, State, Suggested, Task};
 use crate::{Result, settings, signin, state};
 
 pub fn print() -> Result<()> {
@@ -95,7 +95,8 @@ fn items(state: &Path) -> Vec<Item> {
     let mut tasks = tasks::all(state);
     tasks.sort_by(|a, b| {
         let tier = |task: &Task| match task.state {
-            State::Ready | State::Failed => 0,
+            State::Ready | State::Failed | State::Drafting => 0,
+            State::Open if suggests_reply(task) => 0,
             State::Open => 1,
             State::Done | State::Skipped => 2,
         };
@@ -124,8 +125,8 @@ fn link_swap_item(task: &Task) -> Item {
     let when = local_time(&task.ts);
     let place = &task.channel_label;
     let (group, dot, title, actions) = match task.state {
-        // No link swap is open; only pings are.
-        State::Ready | State::Open => (
+        // No link swap is open or drafting; only pings are.
+        State::Ready | State::Open | State::Drafting => (
             "ready",
             Dot::Attention,
             format!("Swap {links} in your message in {place} ({when})"),
@@ -175,6 +176,13 @@ fn link_swap_item(task: &Task) -> Item {
     }
 }
 
+/// Whether the judge suggests Matt reply to `task`.
+fn suggests_reply(task: &Task) -> bool {
+    task.suggestion
+        .as_ref()
+        .is_some_and(|suggestion| suggestion.action == Suggested::Reply)
+}
+
 /// The most of a ping's text a row shows.
 const DETAIL_CHARS: usize = 300;
 
@@ -198,18 +206,77 @@ fn ping_item(task: &Task) -> Item {
         ),
         None => format!("{from} pinged you in {place} ({when})"),
     };
-    let (group, dot, actions) = match task.state {
-        State::Open | State::Ready | State::Failed => {
-            ("pings", Dot::Idle, vec!["open", "done", "skip"])
+    let repliable = task.reason != Some(Reason::Reaction);
+    // A draft whose process was killed shows as it was before, with Reply or Redraft again.
+    let state = match task.state {
+        State::Drafting if crate::draft::stale(task) => {
+            if task.draft.is_some() {
+                State::Ready
+            } else {
+                State::Open
+            }
         }
-        State::Done => ("done", Dot::Success, vec!["open"]),
-        State::Skipped => ("done", Dot::Idle, vec!["open"]),
+        state => state,
     };
-    let detail = task.text.as_ref().map(|text| {
-        let text = text.trim();
+    let (group, dot, title, actions) = match state {
+        State::Open | State::Failed if repliable && suggests_reply(task) => (
+            "suggested",
+            Dot::Attention,
+            title,
+            vec!["reply", "open", "done", "skip"],
+        ),
+        State::Open | State::Failed if repliable => (
+            "pings",
+            Dot::Idle,
+            title,
+            vec!["open", "reply", "done", "skip"],
+        ),
+        State::Open | State::Failed => ("pings", Dot::Idle, title, vec!["open", "done", "skip"]),
+        State::Drafting => (
+            "working",
+            Dot::Running,
+            format!("Drafting a reply to {from} in {place} ({when})"),
+            vec!["open"],
+        ),
+        State::Ready => (
+            "ready",
+            Dot::Attention,
+            format!("Reply to {from} in {place} ({when})"),
+            vec!["send", "redraft", "open", "skip"],
+        ),
+        State::Done if task.reply_ts.is_some() => (
+            "done",
+            Dot::Success,
+            format!("Replied to {from} in {place} ({when})"),
+            vec!["open"],
+        ),
+        State::Done => ("done", Dot::Success, title, vec!["open"]),
+        State::Skipped => ("done", Dot::Idle, title, vec!["open"]),
+    };
+    // A draft's row shows the draft; any other the message, after why the judge suggests a reply
+    // and why the last draft failed.
+    let mut lines = Vec::new();
+    if matches!(state, State::Ready | State::Done) && task.draft.is_some() {
+        lines.extend(task.draft.clone());
+    } else {
+        if task.state == State::Drafting && state == State::Open {
+            lines.push("Rotom stopped drafting a reply before it finished.".to_owned());
+        }
+        if matches!(state, State::Open | State::Failed) {
+            lines.extend(task.problem.clone());
+            if group == "suggested"
+                && let Some(suggestion) = &task.suggestion
+            {
+                lines.push(format!("Suggested: {}", suggestion.why));
+            }
+        }
+        lines.extend(task.text.as_ref().map(|text| text.trim().to_owned()));
+    }
+    let detail = (!lines.is_empty()).then(|| {
+        let text = lines.join("\n");
         match text.char_indices().nth(DETAIL_CHARS) {
             Some((end, _)) => format!("{}…", &text[..end]),
-            None => text.to_owned(),
+            None => text,
         }
     });
     Item {

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::status;
-use crate::tasks::{Closed, Kind, Link, Reason, State, Task};
+use crate::tasks::{Closed, Kind, Link, Reason, State, Suggestion, Task};
 
 /// `tasks`: every task, newest first, also past the 50 rows `status` gives Prompting Time.
 #[derive(Serialize, TS)]
@@ -59,6 +59,13 @@ pub struct TaskView {
     pub reaction: Option<String>,
     pub problem: Option<String>,
     pub closed: Option<Closed>,
+    /// A ping's suggestion from the poll's AI judge, once one answered for it.
+    pub suggestion: Option<Suggestion>,
+    /// A ping's reply as drafted, or as last saved with `edit-draft`: what Send posts, with the
+    /// Rotom AI mark added. Written by an agent from Slack's text, so the page shows it as text.
+    pub draft: Option<String>,
+    /// The `ts` of the reply Send posted.
+    pub reply_ts: Option<String>,
     /// RFC 3339.
     pub created_at: String,
     pub updated_at: String,
@@ -69,13 +76,14 @@ pub struct TaskView {
 /// same actions.
 #[derive(Serialize, TS)]
 pub struct RowView {
-    /// One of the manifest's `status.groups` ids: `ready`, `failed`, `pings`, `working`, `done`.
+    /// One of the manifest's `status.groups` ids: `ready`, `suggested`, `failed`, `pings`,
+    /// `working`, `done`.
     pub group: String,
     pub title: String,
     pub detail: Option<String>,
     #[ts(type = r#""error" | "attention" | "success" | "running" | "idle""#)]
     pub dot: String,
-    /// The row actions it offers, such as `send` and `skip`.
+    /// The row actions it offers, such as `send`, `reply`, and `skip`.
     pub actions: Vec<String>,
 }
 
@@ -84,7 +92,8 @@ pub struct RowView {
 pub struct LogEntry {
     /// RFC 3339.
     pub at: String,
-    /// `send`, `skip`, `done`, or `read_in_slack` so far.
+    /// `send`, `skip`, `done`, `read_in_slack`, `judge`, `suggest`, `reply`, `redraft`, or
+    /// `edit_draft` so far.
     pub action: String,
     #[serde(default)]
     pub task: Option<String>,
@@ -116,6 +125,9 @@ impl From<&Task> for TaskView {
             reaction: task.reaction.clone(),
             problem: task.problem.clone(),
             closed: task.closed,
+            suggestion: task.suggestion.clone(),
+            draft: task.draft.clone(),
+            reply_ts: task.reply_ts.clone(),
             created_at: task.created_at.clone(),
             updated_at: task.updated_at.clone(),
             row: RowView {
@@ -148,6 +160,8 @@ fn render() -> String {
         State::decl(&config),
         Reason::decl(&config),
         Closed::decl(&config),
+        Suggestion::decl(&config),
+        crate::tasks::Suggested::decl(&config),
     ];
     let mut out = HEADER.to_string();
     for declaration in declarations {

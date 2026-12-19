@@ -9,6 +9,7 @@ mod link_swap;
 mod manifest;
 mod page;
 mod pings;
+mod replies;
 mod run;
 mod settings;
 mod status;

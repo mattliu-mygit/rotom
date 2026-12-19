@@ -2,8 +2,11 @@
 //! one of the manifest's actions (`prompting-time-plugin.json`).
 
 mod actions;
+mod agent;
 mod devin;
+mod draft;
 mod http;
+mod judge;
 mod log;
 mod mark;
 mod page;
@@ -55,8 +58,9 @@ enum Command {
     SaveSettings { settings: String },
     /// Checks the Slack session in the Keychain with Slack's auth.test and says who it belongs to.
     SignIn,
-    /// Edits a task's Slack message after Prompting Time's confirmation: `--print` saves the
-    /// request and prints its fingerprint, `--expect <fingerprint>` sends it.
+    /// Edits a task's Slack message, or posts a ping's drafted reply, after Prompting Time's
+    /// confirmation: `--print` saves the request and prints its fingerprint, `--expect
+    /// <fingerprint>` sends it.
     Send {
         #[arg(long = "item", value_name = "TASK_ID")]
         item: String,
@@ -72,6 +76,27 @@ enum Command {
     Done {
         #[arg(long = "item", value_name = "TASK_ID")]
         item: String,
+    },
+    /// Drafts a reply to a ping with the AI the settings name, which waits in Ready to send.
+    Reply {
+        #[arg(long = "item", value_name = "TASK_ID")]
+        item: String,
+    },
+    /// Drafts a ping's reply again, following `--note` when given.
+    Redraft {
+        #[arg(long = "item", value_name = "TASK_ID")]
+        item: String,
+        /// What to change, in your words, such as "shorter, and mention the deploy".
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        note: Option<String>,
+    },
+    /// For the page: saves your edit of a ping's draft in its task file; Slack is unchanged.
+    EditDraft {
+        #[arg(long = "item", value_name = "TASK_ID")]
+        item: String,
+        /// The whole draft as it should be sent, without the Rotom AI mark, which Send adds.
+        #[arg(allow_hyphen_values = true)]
+        text: String,
     },
     /// Opens a task's Slack message with macOS's `open`.
     Open {
@@ -106,8 +131,8 @@ fn main() -> ExitCode {
             Err(send::Error::Refused(reason)) => Err(reason),
             Err(send::Error::Changed) => {
                 eprintln!(
-                    "rotom: the message changed after you confirmed; nothing was sent. Prompting \
-                     Time shows the new request."
+                    "rotom: the message or draft changed after you confirmed; nothing was sent. \
+                     Prompting Time shows the new request."
                 );
                 return ExitCode::from(prompting_time_plugin::confirm::CHANGED_EXIT as u8);
             }
@@ -115,6 +140,9 @@ fn main() -> ExitCode {
         Command::Skip { item } => actions::skip(&item),
         Command::Done { item } => actions::done(&item),
         Command::Open { item } => actions::open(&item),
+        Command::Reply { item } => draft::draft(&item, false, None),
+        Command::Redraft { item, note } => draft::draft(&item, true, note.as_deref()),
+        Command::EditDraft { item, text } => draft::edit(&item, &text),
         Command::Tasks => page::tasks(),
         Command::Task { item } => page::task(&item),
         Command::Log => page::log(),

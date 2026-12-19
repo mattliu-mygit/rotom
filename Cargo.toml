@@ -9,6 +9,9 @@ description = "Rotom's single binary: Prompting Time's start command (rotom run)
 # The plugin side of Prompting Time's plugin contract, pinned by rev; bump the rev to take a new one.
 prompting-time-plugin = { git = "file:///Users/mliu/repos/prompting-time-plugin-kit", rev = "0f4d09905c2b705c417523e79fee14ba93372847" }
 clap = { version = "4", features = ["derive"] }
+# Runs the AI judge and the reply drafts through the agent CLI the settings name; pinned by rev, the
+# one Whooper pins, so the two share eevee's transitive versions. Bump the rev to take a new eevee.
+eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "c4b57afc672d9f770e8838393aeec0945496df3d" }
 jiff = "1"
 jsonschema = { version = "0.63", default-features = false }
 libc = "0.2"
@@ -17,6 +20,8 @@ libc = "0.2"
 security-framework = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The empty folders the judge and the drafts run in, removed when the run ends.
+tempfile = "3"
 toml_edit = "0.25"
 # The TypeScript types of the JSON the page's actions print, rendered into page/src/api.gen.ts
 # (page_types.rs); the same major version as Golem's.

@@ -15,7 +15,15 @@ use crate::{Result, log, settings, state};
 pub fn skip(id: &str) -> Result<()> {
     let state = state::dir()?;
     let mut task = tasks::read(&state, id)?;
-    if !matches!(task.state, State::Ready | State::Failed | State::Open) {
+    if task.state == State::Drafting && !crate::draft::stale(&task) {
+        return Err(format!(
+            "Rotom is drafting a reply to task {id}; skip it once the draft is ready"
+        ));
+    }
+    if !matches!(
+        task.state,
+        State::Ready | State::Failed | State::Open | State::Drafting
+    ) {
         return Err(format!("task {id} is already done"));
     }
     task.state = State::Skipped;

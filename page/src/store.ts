@@ -14,14 +14,17 @@ export function placeOf(route: string): Place {
 }
 
 /** The row actions, as the manifest's `status.item_actions` names them. */
-export type RowAction = "send" | "skip" | "open" | "done";
+export type RowAction = "send" | "reply" | "redraft" | "skip" | "open" | "done";
 
-/** What became of the last row action on a task, which the page shows beside it. */
+/** The actions the page runs on a task: the row actions, and saving a draft. */
+export type TaskAction = RowAction | "edit-draft";
+
+/** What became of the last action on a task, which the page shows beside it. */
 export type Outcome =
-  | { state: "running"; action: RowAction }
-  | { state: "done"; action: RowAction; words: string }
-  | { state: "cancelled"; action: RowAction }
-  | { state: "failed"; action: RowAction; words: string };
+  | { state: "running"; action: TaskAction }
+  | { state: "done"; action: TaskAction; words: string }
+  | { state: "cancelled"; action: TaskAction }
+  | { state: "failed"; action: TaskAction; words: string };
 
 export interface PageState {
   route: string;
@@ -33,8 +36,12 @@ export interface PageState {
   log: LogResponse | null;
   /** Why the last read of the route failed, or null. */
   loadError: string | null;
-  /** The last row action's outcome, by task ID. */
+  /** The last action's outcome, by task ID. */
   outcomes: Record<string, Outcome>;
+  /** A draft's text as edited on the page and not yet saved, by task ID. */
+  edits: Record<string, string>;
+  /** The note for a redraft as typed, by task ID. */
+  notes: Record<string, string>;
 }
 
 export type PageStore = ReturnType<typeof createPageStore>;
@@ -49,9 +56,11 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * one already shown, or for a route the user left, is dropped.
  */
 export function createPageStore(link: HostLink) {
-  const [state, setState] = createStore<PageState>({ route: "/", tasks: null, task: null, log: null, loadError: null, outcomes: {} });
-  // The open route, kept beside the store, whose changes apply only at its next flush.
+  const [state, setState] = createStore<PageState>({ route: "/", tasks: null, task: null, log: null, loadError: null, outcomes: {}, edits: {}, notes: {} });
+  // The open route, and the drafts and notes typed, kept beside the store, whose changes apply only
+  // at its next flush, so a click right after typing reads what was typed.
   let route = "/";
+  const typed = { edits: {} as Record<string, string>, notes: {} as Record<string, string> };
   let started = 0;
   const shown = { tasks: 0, log: 0, task: 0 };
   const newest = (kind: keyof typeof shown, number: number) => {
@@ -122,15 +131,16 @@ export function createPageStore(link: HostLink) {
     read();
   }
 
-  /** Runs a row action on task id. Send asks Prompting Time's confirmation first, which Prompting
-   * Time adds itself; a cancelled confirmation shows as cancelled, not as a failure. */
-  async function act(action: RowAction, id: string) {
+  /** Runs action on task id with args after `--item <id>`, and reads again. Send asks Prompting
+   * Time's confirmation first, which Prompting Time adds itself; a cancelled confirmation shows as
+   * cancelled, not as a failure. Returns whether the action ran to its end. */
+  async function act(action: TaskAction, id: string, args: string[] = []): Promise<boolean> {
     setState((s) => {
       s.outcomes[id] = { state: "running", action };
     });
     let outcome: Outcome;
     try {
-      const printed = await host.call(action, ["--item", id]);
+      const printed = await host.call(action, ["--item", id, ...args]);
       outcome = { state: "done", action, words: typeof printed === "string" ? printed.trim() : "" };
     } catch (error) {
       outcome = error instanceof CallError && error.failure.stage === "cancelled" ? { state: "cancelled", action } : { state: "failed", action, words: message(error) };
@@ -139,12 +149,65 @@ export function createPageStore(link: HostLink) {
       s.outcomes[id] = outcome;
     });
     read();
+    return outcome.state === "done";
+  }
+
+  /** The draft of task id as shown: as edited on the page, else as saved. */
+  function draftOf(id: string, saved: string | null): string {
+    return state.edits[id] ?? saved ?? "";
+  }
+
+  function forget(kind: keyof typeof typed, id: string) {
+    delete typed[kind][id];
+    setState((s) => {
+      delete s[kind][id];
+    });
+  }
+
+  /** Saves the page's edit of task id's draft, whose saved text is `saved`, with edit-draft, which
+   * changes only Rotom's task file. The edit stays on the page, so the text doesn't jump back while
+   * the task is read again; once read, it equals the saved draft. Returns whether it saved, or had
+   * nothing to save. */
+  async function saveDraft(id: string, saved: string | null): Promise<boolean> {
+    const text = typed.edits[id];
+    if (text === undefined || text === saved) return true;
+    // "--" ends the options, so a draft starting with "-" is still the draft.
+    return act("edit-draft", id, ["--", text]);
   }
 
   return {
     state,
     open,
     act,
+    draftOf,
+    saveDraft,
+    /** Keeps the page's edit of task id's draft until it is saved. */
+    edit: (id: string, text: string) => {
+      typed.edits[id] = text;
+      setState((s) => {
+        s.edits[id] = text;
+      });
+    },
+    /** Keeps the note typed for task id's redraft. */
+    note: (id: string, text: string) => {
+      typed.notes[id] = text;
+      setState((s) => {
+        s.notes[id] = text;
+      });
+    },
+    /** Saves an unsaved edit, then sends the draft as saved, after Prompting Time's confirmation. */
+    sendDraft: async (id: string, saved: string | null) => {
+      if (await saveDraft(id, saved)) await act("send", id);
+    },
+    /** Drafts task id's reply again, following the note typed for it. */
+    redraft: async (id: string) => {
+      const note = (typed.notes[id] ?? "").trim();
+      const done = await act("redraft", id, note ? ["--note", note] : []);
+      if (done) {
+        forget("notes", id);
+        forget("edits", id);
+      }
+    },
     /** Tells Prompting Time the page listens; it then sends the theme and the route to show. */
     ready: () => {
       host.ready();

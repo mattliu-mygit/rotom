@@ -17,6 +17,9 @@ export function taskView(task: Partial<TaskView> & Pick<TaskView, "id" | "row">)
     reaction: null,
     problem: null,
     closed: null,
+    suggestion: null,
+    draft: null,
+    reply_ts: null,
     created_at: "2026-12-18T10:00:00Z",
     updated_at: "2026-12-18T10:00:00Z",
     ...task,
@@ -60,6 +63,29 @@ export const donePing = taskView({
   from: "Bo",
   closed: "read_in_slack",
   row: { group: "done", title: "Bo replied in a thread you follow in #team (1:00 PM)", detail: null, dot: "success", actions: ["open"] },
+});
+
+/** A ping the judge suggests replying to. */
+export const suggestedPing = taskView({
+  id: "ping-C1-1700000300-000400",
+  reason: "mention",
+  from: "Cy",
+  text: "can you send the PR?",
+  suggestion: { action: "reply", why: "Cy asks for the PR." },
+  row: { group: "suggested", title: "Cy mentioned you in #team (1:50 PM)", detail: "Suggested: Cy asks for the PR.\ncan you send the PR?", dot: "attention", actions: ["reply", "open", "done", "skip"] },
+});
+
+/** A DM whose drafted reply waits to be edited and sent. */
+export const draftedPing = taskView({
+  id: "dm-D1",
+  state: "ready",
+  channel: "D1",
+  channel_label: "a DM",
+  reason: "dm",
+  from: "Di",
+  text: "where's the PR?",
+  draft: "It's <https://github.com/o/r/pull/7>",
+  row: { group: "ready", title: "Reply to Di in a DM (2:00 PM)", detail: "It's <https://github.com/o/r/pull/7>", dot: "attention", actions: ["send", "redraft", "open", "skip"] },
 });
 
 export const tasksOf = (...tasks: TaskView[]): TasksResponse => ({ format: 1, tasks });

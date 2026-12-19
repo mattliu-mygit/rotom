@@ -181,3 +181,15 @@ h2 {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* A ping's draft: its text box, what Send does, Save and Send…, then a note and Redraft. */
+.r-draft .r-redraft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-space-8);
+}
+
+.r-draft .r-redraft > :first-child {
+  flex: 1 1 16rem;
+}

@@ -16,6 +16,9 @@ fn get_settings_prints_the_defaults_before_any_save() {
             "poll_minutes": 10,
             "workspace_url": "https://example.slack.com",
             "devin_org": "",
+            "ai": "Claude Code",
+            "judge_model": "",
+            "draft_model": "",
         })
     );
 }
@@ -48,6 +51,15 @@ fn save_settings_refuses_values_outside_the_schema_and_leaves_the_file_alone() {
         (
             r#"{"devin_org": "abc"}"#,
             "devin_org: \"abc\" does not match",
+        ),
+        (r#"{"ai": "Cursor"}"#, "ai: \"Cursor\" is not one of"),
+        (
+            r#"{"judge_model": "--dangerously-skip-permissions"}"#,
+            "judge_model: \"--dangerously-skip-permissions\" does not match",
+        ),
+        (
+            r#"{"draft_model": "a model"}"#,
+            "draft_model: \"a model\" does not match",
         ),
         ("[]", "the settings must be one JSON object"),
     ] {

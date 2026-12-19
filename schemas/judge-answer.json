@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rotom's judge answer",
+  "description": "What the judge answers for each poll's new pings: one entry per ping it read, saying whether Matt should reply. It only suggests; Rotom checks the answer against this schema and suggests nothing from an answer that doesn't fit.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["task", "action", "why"],
+    "properties": {
+      "task": {
+        "description": "The ping's task ID, as the prompt gave it.",
+        "type": "string",
+        "minLength": 1
+      },
+      "action": {
+        "description": "reply: Matt should answer it. none: nothing to do but read it.",
+        "enum": ["reply", "none"]
+      },
+      "why": {
+        "description": "One short sentence saying why, which the ping's row shows.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    }
+  }
+}

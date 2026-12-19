@@ -25,17 +25,31 @@ links: Array<DevinLink>, reason: PingReason | null, from: string | null,
  */
 text: string | null, reaction: string | null, problem: string | null, closed: PingClosed | null, 
 /**
+ * A ping's suggestion from the poll's AI judge, once one answered for it.
+ */
+suggestion: Suggestion | null, 
+/**
+ * A ping's reply as drafted, or as last saved with `edit-draft`: what Send posts, with the
+ * Rotom AI mark added. Written by an agent from Slack's text, so the page shows it as text.
+ */
+draft: string | null, 
+/**
+ * The `ts` of the reply Send posted.
+ */
+reply_ts: string | null, 
+/**
  * RFC 3339.
  */
 created_at: string, updated_at: string, row: RowView, };
 
 export type RowView = { 
 /**
- * One of the manifest's `status.groups` ids: `ready`, `failed`, `pings`, `working`, `done`.
+ * One of the manifest's `status.groups` ids: `ready`, `suggested`, `failed`, `pings`,
+ * `working`, `done`.
  */
 group: string, title: string, detail: string | null, dot: "error" | "attention" | "success" | "running" | "idle", 
 /**
- * The row actions it offers, such as `send` and `skip`.
+ * The row actions it offers, such as `send`, `reply`, and `skip`.
  */
 actions: Array<string>, };
 
@@ -45,7 +59,8 @@ export type LogEntry = {
  */
 at: string, 
 /**
- * `send`, `skip`, `done`, or `read_in_slack` so far.
+ * `send`, `skip`, `done`, `read_in_slack`, `judge`, `suggest`, `reply`, `redraft`, or
+ * `edit_draft` so far.
  */
 action: string, task: string | null, ok: boolean, error: string | null, };
 
@@ -53,8 +68,12 @@ export type DevinLink = { url: string, session: string, pr: string | null, };
 
 export type TaskKind = "link_swap" | "ping";
 
-export type TaskState = "ready" | "failed" | "done" | "skipped" | "open";
+export type TaskState = "ready" | "failed" | "done" | "skipped" | "open" | "drafting";
 
 export type PingReason = "mention" | "group_mention" | "keyword" | "thread" | "dm" | "reaction";
 
 export type PingClosed = "read_in_slack";
+
+export type Suggestion = { action: SuggestedAction, why: string, };
+
+export type SuggestedAction = "reply" | "none";

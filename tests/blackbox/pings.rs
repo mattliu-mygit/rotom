@@ -137,7 +137,13 @@ fn a_poll_lists_each_kind_of_ping_in_pings() {
     for row in &all {
         assert_eq!(row["group"], "pings", "{row}");
         assert_eq!(row["dot"], "idle", "{row}");
-        assert_eq!(row["actions"], json!(["open", "done", "skip"]), "{row}");
+        // Reply on each but the reaction, which has nothing to reply to.
+        let actions = if row["title"].as_str().unwrap().contains(" reacted :") {
+            json!(["open", "done", "skip"])
+        } else {
+            json!(["open", "reply", "done", "skip"])
+        };
+        assert_eq!(row["actions"], actions, "{row}");
     }
     // Newest first.
     let ids: Vec<&str> = all.iter().map(|row| row["id"].as_str().unwrap()).collect();

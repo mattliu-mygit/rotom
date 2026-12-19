@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import { ArrowLeftIcon, Button, StatusDot } from "solid-ditto";
 import type { TaskView } from "./api.gen";
 import { entryWords, localTime, reasonWords, slackTime } from "./format";
+import { Draft } from "./Draft";
 import { RowActions } from "./RowActions";
 import type { PageStore } from "./store";
 
@@ -11,11 +12,14 @@ const STATES: Record<TaskView["state"], string> = {
   done: "Done",
   skipped: "Skipped",
   open: "Open in Pings",
+  drafting: "Drafting a reply",
 };
 
 /** One task: its row's title and actions, where and when its message is, the message's text, the
- * Devin links found with their pull requests, its problem, and its history from the action log.
- * Slack's text is untrusted, so every part of it is drawn as text, never as HTML. */
+ * judge's suggestion, a ping's draft to edit and send, the Devin links found with their pull
+ * requests, its problem, and its history from the action log. Slack's text, and the drafts and
+ * suggestions written from it, are untrusted, so every part of them is drawn as text, never as
+ * HTML. */
 export function TaskDetail(props: { store: PageStore; id: string }) {
   const answer = () => {
     const task = props.store.state.task;
@@ -34,7 +38,7 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
               <StatusDot status={shown().task.row.dot} /> {STATES[shown().task.state]}
               <Show when={shown().task.closed === "read_in_slack"}> · you read it in Slack</Show>
             </p>
-            <RowActions task={shown().task} store={props.store} />
+            <RowActions task={shown().task} store={props.store} omit={hasDraft(shown().task) ? ["send", "redraft"] : []} />
             <dl class="r-facts">
               <dt>Where</dt>
               <dd>{shown().task.channel_label}</dd>
@@ -69,6 +73,27 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
                 <h2 id="message">Message</h2>
                 <pre class="r-text">{shown().task.text}</pre>
               </section>
+            </Show>
+            <Show when={shown().task.suggestion}>
+              {(suggestion) => (
+                <section aria-labelledby="suggestion">
+                  <h2 id="suggestion">Suggestion</h2>
+                  <p>
+                    {suggestion().action === "reply" ? "Reply" : "Nothing to do"}: {suggestion().why}
+                  </p>
+                </section>
+              )}
+            </Show>
+            <Show when={hasDraft(shown().task)}>
+              <Draft task={shown().task} store={props.store} />
+            </Show>
+            <Show when={shown().task.state !== "ready" && shown().task.draft}>
+              {(draft) => (
+                <section aria-labelledby="sent">
+                  <h2 id="sent">{shown().task.reply_ts ? "Reply sent" : "Draft"}</h2>
+                  <pre class="r-text">{draft()}</pre>
+                </section>
+              )}
             </Show>
             <Show when={shown().task.links.length > 0}>
               <section aria-labelledby="links">
@@ -106,3 +131,6 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
     </article>
   );
 }
+
+/** Whether the task is a ping whose draft waits to be edited and sent. */
+const hasDraft = (task: TaskView) => task.kind === "ping" && task.state === "ready" && task.draft !== null;

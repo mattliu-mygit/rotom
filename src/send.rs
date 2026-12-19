@@ -1,9 +1,14 @@
 //! `send --item <id> (--print | --expect <fingerprint>)`: the confirm action that edits Matt's
-//! Slack message, swapping its Devin session links for their pull requests.
+//! Slack message, swapping its Devin session links for their pull requests, or posts a ping's
+//! drafted reply.
 //!
-//! The request is rebuilt from the message's text as Slack has it now, never from the task file, so
-//! an edit Matt makes after `--print` changes the fingerprint, and `--expect` exits 13 instead of
-//! overwriting his edit; Prompting Time then shows the new request and asks again.
+//! A link swap's request is rebuilt from the message's text as Slack has it now, never from the
+//! task file, so an edit Matt makes after `--print` changes the fingerprint, and `--expect` exits
+//! 13 instead of overwriting his edit; Prompting Time then shows the new request and asks again.
+//! A reply's request is built from the draft as the task file has it at each call, so a draft
+//! edited on the page after `--print` exits 13 the same way, and only the text Matt saw is sent:
+//! `chat.postMessage` in the ping's thread (`Task::reply_thread`), the draft with the last line
+//! "sent by Rotom AI".
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -13,8 +18,8 @@ use prompting_time_plugin::confirm::{self, Mode, Outcome, Refusal};
 use serde_json::json;
 
 use crate::slack::{self, Slack};
-use crate::tasks::{self, State, Task};
-use crate::{log, rules, settings, signin, state};
+use crate::tasks::{self, Kind, State, Task};
+use crate::{log, mark, rules, settings, signin, state};
 
 /// `--print` or `--expect <fingerprint>`, one of which Prompting Time always passes, spelled out in
 /// full.
@@ -72,8 +77,11 @@ pub fn send(id: &str, mode: &Mode) -> Result<(), Error> {
             "Rotom finds no Slack session in the Keychain; see the Sign in to Slack blocker".into(),
         ));
     };
-    let new_text = new_text(&state, &slack, &task)?;
-    let text = request(&task, &new_text);
+    let outgoing = match task.kind {
+        Kind::LinkSwap => Outgoing::Edit(new_text(&state, &slack, &task)?),
+        Kind::Ping => Outgoing::Reply(reply_text(&task)?),
+    };
+    let text = request(&task, &outgoing);
     // The kit's confirm writes the file but doesn't make its folder.
     let folder = state.join(state::REQUESTS);
     std::fs::create_dir_all(&folder)
@@ -81,7 +89,10 @@ pub fn send(id: &str, mode: &Mode) -> Result<(), Error> {
     let file = folder.join(format!("send-{id}.json"));
     match confirm::confirm(&file, &text, mode, &mut std::io::stdout()) {
         Ok(Outcome::Printed) => Ok(()),
-        Ok(Outcome::Confirmed) => post(&state, &slack, &mut task, &new_text),
+        Ok(Outcome::Confirmed) => match &outgoing {
+            Outgoing::Edit(new_text) => post(&state, &slack, &mut task, new_text),
+            Outgoing::Reply(text) => post_reply(&state, &slack, &mut task, text),
+        },
         Err(Refusal::Changed) => Err(Error::Changed),
         Err(Refusal::TooLarge { bytes }) => Err(Error::Refused(format!(
             "the request is {bytes} bytes, more than the 1 MiB Prompting Time shows; nothing was sent"
@@ -116,14 +127,43 @@ fn new_text(state: &Path, slack: &Slack, task: &Task) -> Result<String, Error> {
     })?)
 }
 
-/// The `chat.update` request Matt confirms, as indented JSON.
-fn request(task: &Task, new_text: &str) -> String {
-    let request = json!({
-        "method": "chat.update",
-        "channel": task.channel,
-        "ts": task.ts,
-        "text": new_text,
-    });
+/// What `send` sends: a link swap's edit of Matt's message, or a ping's reply, each its whole
+/// text with the mark.
+enum Outgoing {
+    Edit(String),
+    Reply(String),
+}
+
+/// The reply's text: the draft as the task file has it now, with the mark as its last line.
+fn reply_text(task: &Task) -> Result<String, Error> {
+    match task.draft.as_deref().map(str::trim) {
+        Some(draft) if !draft.is_empty() => Ok(mark::append(draft, mark::SENT)),
+        _ => Err(Error::Refused(format!(
+            "task {} has no draft to send; choose Reply first",
+            task.id
+        ))),
+    }
+}
+
+/// The request Matt confirms, as indented JSON: `chat.update` for an edit, `chat.postMessage` for
+/// a reply.
+fn request(task: &Task, outgoing: &Outgoing) -> String {
+    let request = match outgoing {
+        Outgoing::Edit(new_text) => json!({
+            "method": "chat.update",
+            "channel": task.channel,
+            "ts": task.ts,
+            "text": new_text,
+        }),
+        Outgoing::Reply(text) => {
+            let mut request = json!({"method": "chat.postMessage", "channel": task.channel});
+            if let Some(thread_ts) = task.reply_thread() {
+                request["thread_ts"] = thread_ts.into();
+            }
+            request["text"] = text.as_str().into();
+            request
+        }
+    };
     serde_json::to_string_pretty(&request).expect("a request is JSON") + "\n"
 }
 
@@ -146,6 +186,33 @@ fn post(state: &Path, slack: &Slack, task: &mut Task, new_text: &str) -> Result<
         json!({"action": "send", "task": task.id, "ok": true}),
     );
     println!("Edited your message in {}.", task.channel_label);
+    Ok(())
+}
+
+/// Posts the confirmed reply, marks the ping done, and logs it.
+fn post_reply(state: &Path, slack: &Slack, task: &mut Task, text: &str) -> Result<(), Error> {
+    let _ = prompting_time_plugin::progress::report("Posting the reply in Slack");
+    let posted = slack::write::post(slack, &task.channel, task.reply_thread(), text);
+    let reply_ts = match posted {
+        Ok(reply_ts) => reply_ts,
+        Err(error) => {
+            let error = sign_in_if_refused(state, error);
+            log::append(
+                state,
+                json!({"action": "send", "task": task.id, "ok": false, "error": error.to_string()}),
+            );
+            return Err(error.into());
+        }
+    };
+    task.state = State::Done;
+    task.reply_ts = Some(reply_ts);
+    task.updated_at = Timestamp::now().to_string();
+    tasks::write(state, task)?;
+    log::append(
+        state,
+        json!({"action": "send", "task": task.id, "ok": true}),
+    );
+    println!("Replied in {}.", task.channel_label);
     Ok(())
 }
 

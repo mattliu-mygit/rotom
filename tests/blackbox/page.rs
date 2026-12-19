@@ -65,7 +65,10 @@ fn tasks_lists_every_task_newest_first_with_its_row() {
     assert_eq!(first["thread_ts"], Value::Null);
     assert_eq!(first["row"]["group"], "pings");
     assert_eq!(first["row"]["dot"], "idle");
-    assert_eq!(first["row"]["actions"], json!(["open", "done", "skip"]));
+    assert_eq!(
+        first["row"]["actions"],
+        json!(["open", "reply", "done", "skip"])
+    );
     assert!(
         first["row"]["title"]
             .as_str()
