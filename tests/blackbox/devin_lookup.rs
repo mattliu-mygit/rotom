@@ -89,6 +89,7 @@ fn gh_finds_the_pr_whose_description_holds_the_exact_session_url() {
         SESSION,
         json!([
             {"url": PR_8, "body": format!("Follows up on https://app.devin.ai/sessions/{SESSION}0 and {SESSION}")},
+            {"url": PR_8, "body": format!("A teammate's follow-up to https://app.devin.ai/sessions/{SESSION}")},
             {"url": PR_7, "body": format!("Fixes it.\n\nLink to Devin session: https://app.devin.ai/sessions/{SESSION}\nRequested by: Matt")},
         ]),
     );

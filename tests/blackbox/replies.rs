@@ -599,3 +599,29 @@ fn the_reply_rotom_sent_to_a_top_level_mention_doesnt_come_back_as_its_threads_p
     rotom.poll_once();
     assert_eq!(task(&rotom, &thread)["state"], "open");
 }
+
+#[test]
+fn a_draft_in_a_long_thread_reads_its_parent_and_newest_replies() {
+    let World { rotom, slack, .. } = world();
+    let parent = slack.post_as(OTHER, &TEAM, 5, "the long thread's parent");
+    for n in 1..=250 {
+        slack.reply_as(OTHER, &TEAM, &parent, &format!("msg-{n:03}"));
+    }
+    let mention = slack.reply_as(OTHER, &TEAM, &parent, "<@U0000000001> what do you think?");
+    slack.ping("at_user", &mention);
+    rotom.poll_once();
+    rotom.answer_draft("Looks right.");
+    rotom.ok(&["reply", "--item", &ping_id(&mention)]);
+    let draft = rotom.agent_runs().pop().unwrap();
+    // Two pages of 200 reach the newest replies; the parent and the newest 49 stay.
+    assert!(
+        slack
+            .calls("conversations.replies")
+            .iter()
+            .any(|call| call.get("cursor").map(String::as_str) == Some("200"))
+    );
+    assert!(draft.stdin.contains("the long thread's parent"));
+    assert!(draft.stdin.contains("what do you think?"));
+    assert!(draft.stdin.contains("msg-250") && draft.stdin.contains("msg-203"));
+    assert!(!draft.stdin.contains("msg-202") && !draft.stdin.contains("msg-001"));
+}

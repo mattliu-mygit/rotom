@@ -243,11 +243,22 @@ fn github(session: &str) -> crate::Result<Vec<String>> {
         let (Some(url), Some(body)) = (pr["url"].as_str(), pr["body"].as_str()) else {
             continue;
         };
-        if links_session(body, session) && !prs.iter().any(|known| known == url) {
+        if opened_by_session(body, session) && !prs.iter().any(|known| known == url) {
             prs.push(url.to_owned());
         }
     }
     Ok(prs)
+}
+
+/// Whether a pull request's description `body` says `session` opened it: Devin's own line
+/// "Link to Devin session: <its URL>". A teammate's pull request that only mentions the session,
+/// such as "Follow-up to <its URL>", doesn't count.
+fn opened_by_session(body: &str, session: &str) -> bool {
+    body.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("Link to Devin session:")
+            .is_some_and(|rest| links_session(rest, session))
+    })
 }
 
 /// Whether `text` holds `session`'s URL, `<host>/sessions/<session>` on one of Devin's hosts,
@@ -372,6 +383,21 @@ mod tests {
         ));
         assert!(!links_session(
             "https://app.devin.ai/sessions/0123456789abcdef",
+            id
+        ));
+    }
+
+    #[test]
+    fn only_devins_own_line_says_the_session_opened_the_pull_request() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let url = format!("https://example.devinenterprise.com/sessions/{id}");
+        assert!(opened_by_session(
+            &format!("Fixes it.\n\nLink to Devin session: {url}\nRequested by: someone"),
+            id
+        ));
+        assert!(!opened_by_session(&format!("Follow-up to {url}"), id));
+        assert!(!opened_by_session(
+            &format!("Link to Devin session: {url}ff"),
             id
         ));
     }

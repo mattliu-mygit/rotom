@@ -72,8 +72,13 @@ pub fn message(
     }))
 }
 
-/// The most messages `conversation` reads for a draft: a thread's first ones, or a DM's newest.
+/// The most messages `conversation` gives a draft: a thread's parent and newest replies, or a DM's
+/// newest messages.
 const CONVERSATION_LIMIT: usize = 50;
+/// Replies per page of `conversations.replies`, and at most this many pages, oldest first, to reach
+/// a long thread's newest replies.
+const REPLIES_PAGE: &str = "200";
+const REPLIES_PAGES: usize = 10;
 
 /// A message of a conversation a draft reads.
 pub struct Said {
@@ -84,8 +89,9 @@ pub struct Said {
 }
 
 /// What a reply to the message `ts` in `channel` answers, oldest first: the thread under
-/// `thread_ts`, or under `ts` when it has replies, its first `CONVERSATION_LIMIT` messages; for a
-/// DM's message outside a thread, `dm`, the DM's newest messages up to it instead.
+/// `thread_ts`, or under `ts` when it has replies: its parent and its newest replies, up to
+/// `CONVERSATION_LIMIT` messages; for a DM's message outside a thread, `dm`, the DM's newest
+/// messages up to it instead.
 pub fn conversation(
     slack: &Slack,
     channel: &str,
@@ -93,9 +99,11 @@ pub fn conversation(
     thread_ts: Option<&str>,
     dm: bool,
 ) -> Result<Vec<Said>, Error> {
-    let limit = CONVERSATION_LIMIT.to_string();
-    let answer = if dm && thread_ts.is_none() {
-        slack.call(
+    let mut said: Vec<Said> = Vec::new();
+    let root = thread_ts.unwrap_or(ts);
+    if dm && thread_ts.is_none() {
+        let limit = CONVERSATION_LIMIT.to_string();
+        let answer = slack.call(
             "conversations.history",
             &[
                 ("channel", channel),
@@ -103,18 +111,41 @@ pub fn conversation(
                 ("inclusive", "true"),
                 ("limit", &limit),
             ],
-        )?
+        )?;
+        said.extend(messages(&answer));
     } else {
-        slack.call(
-            "conversations.replies",
-            &[
-                ("channel", channel),
-                ("ts", thread_ts.unwrap_or(ts)),
-                ("limit", &limit),
-            ],
-        )?
-    };
-    let mut said: Vec<Said> = answer["messages"]
+        // Slack lists a thread oldest first, so its newest replies are on its last page.
+        let mut cursor = String::new();
+        for _ in 0..REPLIES_PAGES {
+            let mut params = vec![("channel", channel), ("ts", root), ("limit", REPLIES_PAGE)];
+            if !cursor.is_empty() {
+                params.push(("cursor", &cursor));
+            }
+            let answer = slack.call("conversations.replies", &params)?;
+            said.extend(messages(&answer));
+            // A cursor that doesn't move would serve the same page again.
+            match answer["response_metadata"]["next_cursor"].as_str() {
+                Some(next) if !next.is_empty() && next != cursor => cursor = next.to_owned(),
+                _ => break,
+            }
+        }
+    }
+    said.sort_by_key(|message| super::ts_order(&message.ts));
+    // Slack repeats a thread's parent on each page.
+    said.dedup_by(|a, b| a.ts == b.ts);
+    if said.len() > CONVERSATION_LIMIT {
+        let parent = said.iter().position(|message| message.ts == root);
+        let parent = parent.map(|at| said.remove(at));
+        let keep = CONVERSATION_LIMIT - usize::from(parent.is_some());
+        said.drain(..said.len() - keep);
+        said.splice(0..0, parent);
+    }
+    Ok(said)
+}
+
+/// The messages of one answer of `conversations.history` or `conversations.replies`.
+fn messages(answer: &Value) -> Vec<Said> {
+    answer["messages"]
         .as_array()
         .into_iter()
         .flatten()
@@ -125,9 +156,7 @@ pub fn conversation(
                 text: message["text"].as_str()?.to_owned(),
             })
         })
-        .collect();
-    said.sort_by_key(|message| super::ts_order(&message.ts));
-    Ok(said)
+        .collect()
 }
 
 /// The names of people (`users.info`) and conversations (`conversations.info`), each asked once

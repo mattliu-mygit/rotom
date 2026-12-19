@@ -398,19 +398,46 @@ fn answer(workspace: &mut Workspace, request: &Request) -> Value {
         "conversations.replies" => {
             let thread = field("ts");
             let (oldest, latest) = (field("oldest"), field("latest"));
-            // Slack lists the thread's parent first, then the replies in range.
-            let found: Vec<Value> = workspace
+            // Slack lists the thread oldest first, `limit` at a time, with its parent first on
+            // each page; the cursor here is how many replies came before the page.
+            let in_thread = |m: &&Message| m.channel == field("channel");
+            let parent: Vec<Value> = workspace
                 .messages
                 .iter()
-                .filter(|m| m.channel == field("channel"))
-                .filter(|m| {
-                    m.ts == thread
-                        || (m.thread_ts.as_deref() == Some(thread.as_str())
-                            && in_range(&m.ts, &oldest, &latest))
-                })
+                .filter(in_thread)
+                .filter(|m| m.ts == thread)
                 .map(history_message)
                 .collect();
-            json!({"ok": true, "messages": found, "has_more": false})
+            let mut replies: Vec<&Message> = workspace
+                .messages
+                .iter()
+                .filter(in_thread)
+                .filter(|m| {
+                    m.ts != thread
+                        && m.thread_ts.as_deref() == Some(thread.as_str())
+                        && in_range(&m.ts, &oldest, &latest)
+                })
+                .collect();
+            replies.sort_by(|a, b| {
+                a.ts.parse::<f64>()
+                    .unwrap()
+                    .total_cmp(&b.ts.parse().unwrap())
+            });
+            let from: usize = field("cursor").parse().unwrap_or(0);
+            let limit: usize = field("limit").parse().unwrap_or(1000);
+            let to = (from + limit).min(replies.len());
+            let page = replies[from.min(to)..to].iter().map(|m| history_message(m));
+            let next = if to < replies.len() {
+                to.to_string()
+            } else {
+                String::new()
+            };
+            json!({
+                "ok": true,
+                "messages": parent.into_iter().chain(page).collect::<Vec<_>>(),
+                "has_more": !next.is_empty(),
+                "response_metadata": {"next_cursor": next},
+            })
         }
         "chat.update" => {
             let (channel, ts) = (field("channel"), field("ts"));
