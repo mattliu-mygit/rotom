@@ -3,6 +3,9 @@
 
 mod actions;
 mod agent;
+mod child;
+mod cua;
+mod cua_steps;
 mod devin;
 mod draft;
 mod http;
@@ -58,6 +61,9 @@ enum Command {
     SaveSettings { settings: String },
     /// Checks the Slack session in the Keychain with Slack's auth.test and says who it belongs to.
     SignIn,
+    /// Opens app.devin.ai in Rotom's own Chrome profile and waits until you sign in there, so
+    /// Rotom can read Devin session pages for their pull requests.
+    DevinSignIn,
     /// Edits a task's Slack message, or posts a ping's drafted reply, after Prompting Time's
     /// confirmation: `--print` saves the request and prints its fingerprint, `--expect
     /// <fingerprint>` sends it.
@@ -126,6 +132,7 @@ fn main() -> ExitCode {
             state::dir().and_then(|state| print_json(&settings::save(&state, &settings)?))
         }
         Command::SignIn => signin::sign_in(),
+        Command::DevinSignIn => cua_steps::sign_in(),
         Command::Send { item, confirm } => match send::send(&item, &confirm.mode()) {
             Ok(()) => Ok(()),
             Err(send::Error::Refused(reason)) => Err(reason),

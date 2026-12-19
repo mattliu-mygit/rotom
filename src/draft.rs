@@ -22,7 +22,7 @@ use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
 use crate::agent::{self, Run};
-use crate::devin::Devin;
+use crate::devin::Lookup;
 use crate::settings::Settings;
 use crate::slack::read::{self, Names};
 use crate::slack::{self, Slack};
@@ -223,7 +223,7 @@ fn drafted(
     let mut data = json!({
         "place": task.channel_label,
         "messages": messages,
-        "facts": facts(settings, &texts),
+        "facts": facts(state, settings, &texts),
     });
     if let Some(draft) = &task.draft {
         data["previous_draft"] = draft.as_str().into();
@@ -252,8 +252,8 @@ fn drafted(
 }
 
 /// What Rotom knows about the Devin session links in `texts`: each session's pull request, or why
-/// it has none.
-fn facts(settings: &Settings, texts: &[&str]) -> Vec<String> {
+/// it has none (`devin.rs`).
+fn facts(state: &Path, settings: &Settings, texts: &[&str]) -> Vec<String> {
     let mut sessions: BTreeMap<String, String> = BTreeMap::new();
     for text in texts {
         for link in rules::links(text) {
@@ -264,17 +264,10 @@ fn facts(settings: &Settings, texts: &[&str]) -> Vec<String> {
         return Vec::new();
     }
     let _ = prompting_time_plugin::progress::report("Looking up the Devin sessions");
-    let devin = match Devin::from_keychain(settings) {
-        Ok(devin) => devin,
-        Err(why) => {
-            return vec![format!(
-                "Rotom couldn't look up the Devin sessions linked here: {why}"
-            )];
-        }
-    };
+    let mut lookup = Lookup::new(state, settings);
     sessions
         .into_iter()
-        .map(|(session, url)| match devin.pr_for(&session) {
+        .map(|(session, url)| match lookup.pr_for(&session) {
             Ok(Some(pr)) => format!("The Devin session {url} opened the pull request {pr}."),
             Ok(None) => format!("The Devin session {url} has opened no pull request yet."),
             Err(why) => format!("Rotom couldn't look up the Devin session {url}: {why}"),

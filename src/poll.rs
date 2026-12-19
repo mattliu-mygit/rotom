@@ -22,13 +22,13 @@
 //! which need a reply (`judge.rs`). Its failure is a problem in the report; the pings stay without
 //! a suggestion, and later polls don't ask about them again.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
-use crate::devin::Devin;
+use crate::devin::Lookup;
 use crate::settings::Settings;
 use crate::signin::{self, Why};
 use crate::slack::read::{self, Names};
@@ -100,9 +100,10 @@ fn link_swap(
     let since = cursor(state).unwrap_or(started) - LOOK_BACK;
     let messages = search::devin_link_messages(slack, since)?;
     signin::clear(state);
-    let devin = Devin::from_keychain(settings);
+    // Dropped when the pass ends, which stops Rotom's Cua daemon if a lookup started it.
+    let mut lookup = Lookup::new(state, settings);
     // Before the new tasks, so a task this poll adds isn't looked up twice.
-    retry_failed(state, &devin, started).map_err(slack::Error::Failed)?;
+    retry_failed(state, &mut lookup, started).map_err(slack::Error::Failed)?;
     let mut added = 0;
     for message in messages {
         let id = tasks::link_swap_id(&message.channel, &message.ts);
@@ -143,7 +144,7 @@ fn link_swap(
             created_at: now.clone(),
             updated_at: now,
         };
-        look_up(&mut task, &devin);
+        look_up(&mut task, &mut lookup);
         tasks::write(state, &task).map_err(slack::Error::Failed)?;
         added += 1;
     }
@@ -376,29 +377,18 @@ fn cursor(state: &Path) -> Option<Timestamp> {
         .ok()
 }
 
-/// Finds each link's pull request: the task is `ready` when every link has one, else `failed`
-/// with why.
-fn look_up(task: &mut Task, devin: &Result<Devin>) {
+/// Finds each link's pull request (`devin.rs`): the task is `ready` when every link has one, else
+/// `failed` with why.
+fn look_up(task: &mut Task, lookup: &mut Lookup) {
     let mut problems = Vec::new();
-    match devin {
-        Err(why) => problems.push(why.clone()),
-        Ok(devin) => {
-            let mut found: BTreeMap<String, Result<Option<String>>> = BTreeMap::new();
-            for link in &mut task.links {
-                if link.pr.is_some() {
-                    continue;
-                }
-                let answer = found
-                    .entry(link.session.clone())
-                    .or_insert_with(|| devin.pr_for(&link.session));
-                match answer {
-                    Ok(Some(pr)) => link.pr = Some(pr.clone()),
-                    Ok(None) => {
-                        problems.push(format!("session {} has no pull request yet", link.session))
-                    }
-                    Err(why) => problems.push(why.clone()),
-                }
-            }
+    for link in &mut task.links {
+        if link.pr.is_some() {
+            continue;
+        }
+        match lookup.pr_for(&link.session) {
+            Ok(Some(pr)) => link.pr = Some(pr),
+            Ok(None) => problems.push(format!("session {} has no pull request yet", link.session)),
+            Err(why) => problems.push(why),
         }
     }
     problems.dedup();
@@ -410,9 +400,9 @@ fn look_up(task: &mut Task, devin: &Result<Devin>) {
     task.problem = (!problems.is_empty()).then(|| problems.join("; "));
 }
 
-/// Looks the failed tasks of the last `RETRY_FOR` up again, so adding the Devin token, or a
-/// session opening its pull request, fixes them at the next poll.
-fn retry_failed(state: &Path, devin: &Result<Devin>, now: Timestamp) -> Result<()> {
+/// Looks the failed tasks of the last `RETRY_FOR` up again, so adding the Devin token, signing in
+/// to Devin, or a session opening its pull request, fixes them at the next poll.
+fn retry_failed(state: &Path, lookup: &mut Lookup, now: Timestamp) -> Result<()> {
     for mut task in tasks::all(state) {
         let recent = task
             .created_at
@@ -422,7 +412,7 @@ fn retry_failed(state: &Path, devin: &Result<Devin>, now: Timestamp) -> Result<(
             continue;
         }
         let before = (task.state, task.problem.clone());
-        look_up(&mut task, devin);
+        look_up(&mut task, lookup);
         if (task.state, task.problem.clone()) != before {
             task.updated_at = now.to_string();
             tasks::write(state, &task)?;

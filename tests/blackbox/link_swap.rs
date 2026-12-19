@@ -318,7 +318,7 @@ fn with_no_session_in_the_keychain_sign_in_says_how_to_copy_one_in() {
 }
 
 #[test]
-fn no_devin_token_leaves_a_failed_row_saying_so_until_one_is_added() {
+fn with_no_devin_token_and_nothing_found_a_failed_row_waits_until_the_token_finds_it() {
     let World {
         rotom,
         slack,
@@ -335,16 +335,10 @@ fn no_devin_token_leaves_a_failed_row_saying_so_until_one_is_added() {
     assert_eq!(row["group"], "failed");
     assert_eq!(row["dot"], "error");
     assert_eq!(row["actions"], json!(["skip"]));
-    let detail = row["detail"].as_str().unwrap();
-    assert!(
-        detail.starts_with("Rotom has no Devin API token"),
-        "{detail}"
-    );
-    assert!(
-        detail.contains("security add-generic-password -U -s rotom -a devin-token -w"),
-        "{detail}"
-    );
+    // Without a token Rotom skips Devin's API; GitHub's search and Devin's page found nothing.
+    assert_eq!(row["detail"], "session aaa111 has no pull request yet");
     assert!(devin.calls().is_empty());
+    assert_eq!(rotom.gh_calls().len(), 1);
     let id = format!("swap-{}-{}", TEAM.id, ts.replace('.', "-"));
     let out = rotom.run(&["send", "--item", &id, "--print"]);
     assert!(!out.status.success());

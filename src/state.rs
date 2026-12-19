@@ -28,6 +28,14 @@ pub const SLACK_SIGN_IN: &str = "slack-sign-in";
 /// Present while the last poll couldn't read Slack's Activity or Threads view: why, as text
 /// (`poll.rs`).
 pub const SLACK_PINGS_PROBLEM: &str = "slack-pings-problem";
+/// Rotom's Cua Driver daemon (`cua.rs`): its socket, the pid file it writes, the capability
+/// manifest Rotom writes at each start, and the lock its user holds.
+pub const CUA_SOCKET: &str = "cua.sock";
+pub const CUA_PID: &str = "cua.pid";
+pub const CUA_MANIFEST: &str = "cua-manifest.yaml";
+pub const CUA_LOCK: &str = "cua.lock";
+/// Each Devin session's last read of its page in Chrome, as JSON (`devin.rs`).
+pub const DEVIN_PAGES: &str = "devin-pages.json";
 /// The requests confirm actions saved for Prompting Time to show, `requests/<action>-<id>.json`.
 pub const REQUESTS: &str = "requests";
 

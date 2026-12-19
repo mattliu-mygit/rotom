@@ -1,15 +1,41 @@
-//! The GitHub pull request a Devin session opened, from Devin's v3 API:
-//! `GET /v3/organizations/{org}/sessions/devin-<id>` returns `pull_requests: [{pr_url, pr_state}]`.
-//! It needs a token that created the session, holds `session.view` on it, or has
-//! `ViewOrgSessions`.
+//! The GitHub pull request a Devin session opened, from three sources in turn (`Lookup`):
+//!
+//! 1. Devin's v3 API, when the Keychain holds a token:
+//!    `GET /v3/organizations/{org}/sessions/devin-<id>` returns `pull_requests: [{pr_url}]`. The
+//!    token must have created the session, hold `session.view` on it, or have `ViewOrgSessions`.
+//! 2. GitHub's search through Matt's `gh` login: `gh search prs <id>`, keeping only the pull
+//!    requests whose description holds the session's exact URL, which Devin writes as "Link to
+//!    Devin session: https://app.devin.ai/sessions/<id>".
+//! 3. Devin's session page, read in Rotom's own Chrome through its Cua daemon (`cua_steps.rs`),
+//!    when neither found one, and at most once an hour per session: `devin-pages.json` in the
+//!    state folder keeps each session's last read and what it found, which later lookups within
+//!    the hour reuse.
+//!
+//! The first source that names pull requests decides. A session that opened several refuses,
+//! since Rotom can't tell which one the link stands for.
 
-use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
 use ureq::Agent;
 
+use crate::cua::StartError;
+use crate::cua_steps::{Browser, Page};
 use crate::settings::Settings;
-use crate::{http, secrets};
+use crate::{child, http, secrets, signals, state};
 
 const API: &str = "https://api.devin.ai";
+/// How many of GitHub's search results Rotom reads; Devin's own pull requests for a session come
+/// first, since their descriptions hold its ID.
+const GH_LIMIT: &str = "30";
+const GH_TIME_LIMIT: Duration = Duration::from_secs(60);
+/// How long a read of a session's page in Chrome stands before Rotom reads it again.
+const PAGE_AGAIN_AFTER: SignedDuration = SignedDuration::from_hours(1);
 
 /// Devin's API with Matt's token. It has no Debug, so the token can't reach a log by accident.
 pub struct Devin {
@@ -19,34 +45,236 @@ pub struct Devin {
     agent: Agent,
 }
 
-impl Devin {
-    /// Devin's API, or why Rotom can't ask it: no token in the Keychain or no organization set.
-    pub fn from_keychain(settings: &Settings) -> crate::Result<Devin> {
-        let token = secrets::read(secrets::DEVIN_TOKEN)?;
-        let missing = match (token, settings.devin_org.clone()) {
-            (Some(token), Some(org)) => {
-                return Ok(Devin {
-                    base: http::base_url(API, "ROTOM_TEST_DEVIN_URL"),
-                    org,
-                    token,
-                    agent: http::agent(),
-                });
-            }
-            (None, Some(_)) => "Rotom has no Devin API token",
-            (Some(_), None) => "Rotom's Devin organization setting is empty",
-            (None, None) => "Rotom has no Devin API token or Devin organization",
-        };
-        Err(format!(
-            "{missing}, so it can't look up the pull requests. Add the token with `{}` and set \
-             Devin organization (org-…) in Rotom's settings, then Poll now.",
-            secrets::add_command(secrets::DEVIN_TOKEN)
-        ))
+/// Looks up the pull requests of Devin sessions, each session once. It starts Rotom's Cua daemon
+/// for the first session that needs Chrome, and stops it when it drops, so one poll's pass, or
+/// one draft's facts, starts it at most once.
+pub struct Lookup<'a> {
+    state: &'a Path,
+    /// Devin's API; None without a token, which skips it.
+    api: crate::Result<Option<Devin>>,
+    /// Rotom's Chrome once a lookup needed it, or why it couldn't start.
+    browser: Option<Result<Browser, String>>,
+    answers: BTreeMap<String, crate::Result<Option<String>>>,
+}
+
+impl<'a> Lookup<'a> {
+    pub fn new(state: &'a Path, settings: &Settings) -> Lookup<'a> {
+        Lookup {
+            state,
+            api: Devin::from_keychain(settings),
+            browser: None,
+            answers: BTreeMap::new(),
+        }
     }
 
-    /// The URL of the pull request `session` opened, None when it opened none yet, or why Devin
-    /// couldn't say. A session that opened several refuses, since Rotom can't tell which one the
-    /// link stands for.
-    pub fn pr_for(&self, session: &str) -> crate::Result<Option<String>> {
+    /// The URL of the pull request `session` opened, None when no source found one, or why Rotom
+    /// couldn't tell: several pull requests, or what each source that failed said.
+    pub fn pr_for(&mut self, session: &str) -> crate::Result<Option<String>> {
+        if let Some(answer) = self.answers.get(session) {
+            return answer.clone();
+        }
+        let answer = self.find(session);
+        self.answers.insert(session.to_owned(), answer.clone());
+        answer
+    }
+
+    fn find(&mut self, session: &str) -> crate::Result<Option<String>> {
+        let mut failures = Vec::new();
+        let api = match &self.api {
+            Ok(Some(devin)) => Some(devin.pr_for(session)),
+            Ok(None) => None,
+            Err(why) => Some(Err(why.clone())),
+        };
+        if let Some(found) = api.and_then(|prs| decide(session, prs, &mut failures)) {
+            return found;
+        }
+        if let Some(found) = decide(session, github(session), &mut failures) {
+            return found;
+        }
+        let chrome = self.chrome(session);
+        if let Some(found) = decide(session, chrome, &mut failures) {
+            return found;
+        }
+        if failures.is_empty() {
+            Ok(None)
+        } else {
+            Err(failures.join("; "))
+        }
+    }
+
+    /// The pull requests Devin's page of `session` links, read in Chrome, or what an earlier read
+    /// within the hour found.
+    fn chrome(&mut self, session: &str) -> crate::Result<Vec<String>> {
+        let now = Timestamp::now();
+        let mut pages = page_reads(self.state);
+        if let Some(read) = pages.get(session)
+            && let Some(at) = read["at"]
+                .as_str()
+                .and_then(|at| at.parse::<Timestamp>().ok())
+            && now.duration_since(at) < PAGE_AGAIN_AFTER
+        {
+            return match read["problem"].as_str() {
+                Some(problem) => Err(format!(
+                    "{problem} (at {}; Rotom reads the page again an hour later)",
+                    at.to_zoned_datetime(TimeZone::system())
+                        .strftime("%-I:%M %p")
+                )),
+                None => Ok(read["prs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|pr| pr.as_str().map(str::to_owned))
+                    .collect()),
+            };
+        }
+        if signals::stopping() {
+            return Err("Rotom was stopped before it read Devin's page in Chrome".into());
+        }
+        if self.browser.is_none() {
+            self.browser = match Browser::open(self.state) {
+                Ok(browser) => Some(Ok(browser)),
+                Err(StartError::Busy) => {
+                    return Err(
+                        "Devin's page in Chrome: Rotom's Chrome is busy with Sign in \
+                         to Devin; a later poll reads it"
+                            .into(),
+                    );
+                }
+                Err(StartError::Failed(why)) => Some(Err(why)),
+            };
+        }
+        let read = match self.browser.as_ref().expect("opened above") {
+            Ok(browser) => browser.devin_page(session),
+            Err(why) => Err(format!("Rotom couldn't open its Chrome: {why}")),
+        };
+        let answer = match read {
+            Ok(Page::PullRequests(prs)) => Ok(prs),
+            Ok(Page::SignedOut) => Err(format!(
+                "Devin's page in Chrome says Unauthorized: Rotom's Chrome isn't signed in to \
+                 Devin, or its account can't see session {session}. Run Sign in to Devin, then \
+                 Poll now"
+            )),
+            Err(why) => Err(format!("Devin's page in Chrome: {why}")),
+        };
+        // A read SIGTERM cut short says nothing about the page, so it doesn't count.
+        if !signals::stopping() {
+            let record = match &answer {
+                Ok(prs) => json!({"at": now.to_string(), "prs": prs}),
+                Err(problem) => json!({"at": now.to_string(), "problem": problem}),
+            };
+            pages.retain(|_, read| {
+                read["at"]
+                    .as_str()
+                    .and_then(|at| at.parse::<Timestamp>().ok())
+                    .is_some_and(|at| now.duration_since(at) < PAGE_AGAIN_AFTER)
+            });
+            pages.insert(session.to_owned(), record);
+            let path = self.state.join(state::DEVIN_PAGES);
+            let text = serde_json::to_string_pretty(&pages).expect("a map is JSON");
+            if let Err(error) = state::write_atomic(&path, &format!("{text}\n")) {
+                eprintln!("can't write {}: {error}", path.display());
+            }
+        }
+        answer
+    }
+}
+
+/// What one source's answer, `prs`, decides: one pull request, or why several can't be told
+/// apart; None to ask the next source, with the source's failure added to `failures`.
+fn decide(
+    session: &str,
+    prs: crate::Result<Vec<String>>,
+    failures: &mut Vec<String>,
+) -> Option<crate::Result<Option<String>>> {
+    match prs {
+        Ok(prs) => match &prs[..] {
+            [] => None,
+            [pr] => Some(Ok(Some(pr.clone()))),
+            _ => Some(Err(format!(
+                "session {session} opened {} pull requests ({}); Rotom can't tell which one the \
+                 link stands for",
+                prs.len(),
+                prs.join(", ")
+            ))),
+        },
+        Err(why) => {
+            failures.push(why);
+            None
+        }
+    }
+}
+
+/// Each session's last read of its page in Chrome: `{"<session>": {"at", "prs" | "problem"}}`.
+fn page_reads(state: &Path) -> BTreeMap<String, Value> {
+    std::fs::read_to_string(state.join(state::DEVIN_PAGES))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// The pull requests GitHub's search finds with `session`'s exact URL in their description,
+/// through Matt's `gh` login.
+fn github(session: &str) -> crate::Result<Vec<String>> {
+    let ended = child::run(
+        Command::new("gh").args([
+            "search", "prs", session, "--json", "url,body", "--limit", GH_LIMIT,
+        ]),
+        GH_TIME_LIMIT,
+        true,
+    )
+    .map_err(|why| format!("GitHub search: {why}"))?;
+    if !ended.status.success() {
+        return Err(format!("GitHub search: gh failed: {}", ended.why()));
+    }
+    let found: Vec<Value> = serde_json::from_str(&ended.stdout).map_err(|_| {
+        "GitHub search: gh answered with something other than a JSON list".to_owned()
+    })?;
+    let mut prs: Vec<String> = Vec::new();
+    for pr in &found {
+        let (Some(url), Some(body)) = (pr["url"].as_str(), pr["body"].as_str()) else {
+            continue;
+        };
+        if links_session(body, session) && !prs.iter().any(|known| known == url) {
+            prs.push(url.to_owned());
+        }
+    }
+    Ok(prs)
+}
+
+/// Whether `text` holds `session`'s URL, `app.devin.ai/sessions/<session>` not followed by more of
+/// an ID, so `abc` isn't found in a link to `abcdef`.
+fn links_session(text: &str, session: &str) -> bool {
+    let url = format!("app.devin.ai/sessions/{session}");
+    text.match_indices(&url).any(|(at, _)| {
+        !text[at + url.len()..]
+            .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    })
+}
+
+impl Devin {
+    /// Devin's API; None when the Keychain has no Devin token, or why Rotom can't ask it with
+    /// the one it has.
+    pub fn from_keychain(settings: &Settings) -> crate::Result<Option<Devin>> {
+        let Some(token) = secrets::read(secrets::DEVIN_TOKEN)? else {
+            return Ok(None);
+        };
+        let Some(org) = settings.devin_org.clone() else {
+            return Err(
+                "Rotom has a Devin API token, but its Devin organization setting is empty; set \
+                 Devin organization (org-…) in Rotom's settings"
+                    .into(),
+            );
+        };
+        Ok(Some(Devin {
+            base: http::base_url(API, "ROTOM_TEST_DEVIN_URL"),
+            org,
+            token,
+            agent: http::agent(),
+        }))
+    }
+
+    /// The URLs of the pull requests `session` opened, or why Devin couldn't say.
+    fn pr_for(&self, session: &str) -> crate::Result<Vec<String>> {
         let url = format!(
             "{}/v3/organizations/{}/sessions/devin-{session}",
             self.base, self.org
@@ -80,21 +308,42 @@ impl Devin {
             .map_err(|error| format!("can't read Devin's answer for session {session}: {error}"))?;
         let answer: Value = serde_json::from_str(&body)
             .map_err(|_| format!("Devin's answer for session {session} is not JSON"))?;
-        let prs: Vec<&str> = answer["pull_requests"]
+        Ok(answer["pull_requests"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|pr| pr["pr_url"].as_str())
-            .collect();
-        match prs[..] {
-            [] => Ok(None),
-            [pr] => Ok(Some(pr.to_owned())),
-            _ => Err(format!(
-                "session {session} opened {} pull requests ({}); Rotom can't tell which one the \
-                 link stands for",
-                prs.len(),
-                prs.join(", ")
-            )),
-        }
+            .filter_map(|pr| pr["pr_url"].as_str().map(str::to_owned))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_exact_session_url_links_a_session() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let body = format!(
+            "Link to Devin session: https://app.devin.ai/sessions/{id}\nRequested by: someone"
+        );
+        assert!(links_session(&body, id));
+        assert!(links_session(
+            &format!("(https://app.devin.ai/sessions/{id})"),
+            id
+        ));
+        assert!(!links_session(
+            &format!("https://app.devin.ai/sessions/{id}ff"),
+            id
+        ));
+        assert!(!links_session(
+            &format!("https://app.devin.ai/sessions/{id}-2"),
+            id
+        ));
+        assert!(!links_session(&format!("mentions {id} in passing"), id));
+        assert!(!links_session(
+            "https://app.devin.ai/sessions/0123456789abcdef",
+            id
+        ));
     }
 }

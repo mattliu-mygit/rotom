@@ -5,6 +5,15 @@
 //! `<root>/bin`, which holds stand-ins for the agent CLIs (`claude`, `devin`, `codex`), so no
 //! test runs a real one: `claude` records each run and answers the judge with no suggestions and a
 //! draft with an error, until a test gives it answers (`Rotom::answer_judge`, `answer_draft`).
+//!
+//! `<root>/bin` also holds stand-ins for `open`, `cua-driver`, and `gh`, so no test launches an app,
+//! drives Chrome, or searches GitHub: `open` records its arguments in `<root>/opened`; `cua-driver`
+//! records each command in `<root>/fake-cua/calls` and answers tool calls with canned JSON
+//! (`Rotom::cua_answer`), its daemon "running" while `<root>/fake-cua/running` exists, which the
+//! stand-in `open` makes when it launches the app; `gh` records its arguments in
+//! `<root>/fake-gh/calls` and answers a search for a session with `<root>/fake-gh/<session>.json`,
+//! else `[]`. A debug build of Rotom takes its CuaDriver.app path from `ROTOM_TEST_CUA_APP`, here a
+//! path that doesn't exist, and its wait between looks at Chrome from `ROTOM_TEST_CUA_TICK_MS`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -32,6 +41,7 @@ impl Rotom {
         let folder = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(folder.path()).unwrap();
         fake_agents(&root);
+        fake_tools(&root);
         Rotom {
             _folder: folder,
             state: root.join("rotom"),
@@ -72,6 +82,8 @@ impl Rotom {
             .env("ROTOM_TEST_SECRETS", self.root.join("secrets.json"))
             .env("ROTOM_TEST_SLACK_URL", &self.slack_url)
             .env("ROTOM_TEST_DEVIN_URL", &self.devin_url)
+            .env("ROTOM_TEST_CUA_APP", self.cua_app())
+            .env("ROTOM_TEST_CUA_TICK_MS", "5")
             .env("PATH", self.path())
             .stdin(Stdio::null());
         command
@@ -80,6 +92,67 @@ impl Rotom {
     /// The `PATH` Rotom runs with: the stand-ins first, then the system's own programs.
     pub fn path(&self) -> String {
         format!("{}:/usr/bin:/bin", self.root.join("bin").display())
+    }
+
+    /// The CuaDriver.app path Rotom launches in tests, which doesn't exist.
+    pub fn cua_app(&self) -> PathBuf {
+        self.root.join("Applications/CuaDriver.app")
+    }
+
+    /// Has the stand-in `cua-driver` answer the calls `key` names with `answer`: a tool's name, or
+    /// for `get_browser_state` `get_browser_state.bind-<window id>`, `get_browser_state.dom`
+    /// (`dom_refs_v1`), or `get_browser_state.semantic` (`semantic_v2`). `key.<n>` answers only the
+    /// n-th such call, from 0.
+    pub fn cua_answer(&self, key: &str, answer: Value) {
+        fs::write(
+            self.root.join(format!("fake-cua/answers/{key}.json")),
+            answer.to_string(),
+        )
+        .unwrap();
+    }
+
+    /// Has the stand-in `cua-driver` hang on the calls `key` names, as `cua_answer`'s keys, after
+    /// it makes `<root>/fake-cua/sleeping`.
+    pub fn cua_hang(&self, key: &str) {
+        fs::write(self.root.join(format!("fake-cua/hang.{key}")), "").unwrap();
+    }
+
+    /// The commands the stand-in `cua-driver` and the stand-in `open` ran, oldest first, each as its
+    /// arguments joined by spaces, `open`'s starting with `open`.
+    pub fn cua_calls(&self) -> Vec<String> {
+        fs::read_to_string(self.root.join("fake-cua/calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Whether the stand-in Cua daemon runs.
+    pub fn cua_running(&self) -> bool {
+        self.root.join("fake-cua/running").exists()
+    }
+
+    /// Makes the stand-in Cua daemon run, as one a killed Rotom left behind.
+    pub fn cua_leave_running(&self) {
+        fs::write(self.root.join("fake-cua/running"), "").unwrap();
+    }
+
+    /// Has the stand-in `gh` find `prs`, each `{"url", "body"}`, when searching for `session`.
+    pub fn gh_answer(&self, session: &str, prs: Value) {
+        fs::write(
+            self.root.join(format!("fake-gh/{session}.json")),
+            prs.to_string(),
+        )
+        .unwrap();
+    }
+
+    /// The stand-in `gh`'s runs, oldest first, each as its arguments joined by spaces.
+    pub fn gh_calls(&self) -> Vec<String> {
+        fs::read_to_string(self.root.join("fake-gh/calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Has the stand-in `claude` answer the judge with `answer`, the model's text.
@@ -256,6 +329,131 @@ fn fake_agents(root: &Path) {
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     }
     write_answer(root, "judge", "[]");
+}
+
+/// The stand-in Cua daemon's answers when a test gives none: a Chrome whose "Restore pages?"
+/// bubble (window 2) refuses to bind and whose main window (1) binds, and a session page that
+/// links no pull request and is signed in.
+fn default_cua_answers() -> Vec<(&'static str, Value)> {
+    let window = |id: u64, title: &str, width: f64, height: f64| {
+        serde_json::json!({"app_name": "Google Chrome", "pid": 4242, "title": title, "window_id": id,
+            "bounds": {"x": 0.0, "y": 0.0, "width": width, "height": height}})
+    };
+    vec![
+        (
+            "start_session",
+            serde_json::json!({"active": true, "session": "rotom"}),
+        ),
+        (
+            "browser_prepare",
+            serde_json::json!({"status": "ok", "prepared": true, "prepared_pid": 4242,
+            "action": "launched_isolated_browser"}),
+        ),
+        (
+            "list_windows",
+            serde_json::json!({"windows": [
+                window(2, "Restore pages?", 320.0, 238.0),
+                window(1, "about:blank", 1200.0, 950.0),
+            ]}),
+        ),
+        (
+            "get_browser_state.bind-1",
+            serde_json::json!({"status": "ok", "target_id": "bt-1",
+            "tabs": [{"tab_id": "tab-1", "url": "about:blank", "active": true}]}),
+        ),
+        (
+            "get_browser_state.bind-2",
+            serde_json::json!({"status": "refused",
+            "refusal": {"code": "browser_wrong_target_refused", "message": "no CDP target correlates"}}),
+        ),
+        (
+            "browser_navigate",
+            serde_json::json!({"status": "ok", "target_id": "bt-1", "tab_id": "tab-1"}),
+        ),
+        (
+            "get_browser_state.dom",
+            serde_json::json!({"status": "ok", "truncated": false,
+            "url": "https://app.devin.ai/sessions/x", "refs": [
+                {"node": "a", "label": "aria-label=Home href=/", "ref": "p1:1", "frame": "main"},
+                {"node": "div", "label": null, "ref": "p1:2", "frame": "main"},
+            ]}),
+        ),
+        (
+            "get_browser_state.semantic",
+            serde_json::json!({"status": "ok",
+            "page": {"title": "Session - Devin", "url": "https://app.devin.ai/"},
+            "outline": "- banner\n- heading \"Example session\""}),
+        ),
+        (
+            "end_session",
+            serde_json::json!({"active": false, "session": "rotom"}),
+        ),
+    ]
+}
+
+/// Writes the stand-ins for `open`, `cua-driver`, and `gh` into `<root>/bin` (see the module's
+/// documentation).
+fn fake_tools(root: &Path) {
+    let bin = root.join("bin");
+    let cua = root.join("fake-cua");
+    let gh = root.join("fake-gh");
+    fs::create_dir_all(cua.join("answers")).unwrap();
+    fs::create_dir_all(&gh).unwrap();
+    for (key, answer) in default_cua_answers() {
+        fs::write(cua.join(format!("answers/{key}.json")), answer.to_string()).unwrap();
+    }
+    let scripts = [
+        (
+            "open",
+            format!(
+                "echo \"$*\" >> '{opened}'\n\
+                 case \"$*\" in *' --args serve '*) echo \"open $*\" >> '{cua}/calls'; : > '{cua}/running';; esac",
+                opened = root.join("opened").display(),
+                cua = cua.display()
+            ),
+        ),
+        (
+            "cua-driver",
+            format!(
+                "fake='{}'\n\
+                 echo \"$*\" >> \"$fake/calls\"\n\
+                 case \"$1\" in\n\
+                 status) if [ -f \"$fake/running\" ]; then echo 'Cua Driver daemon is running'; exit 0; fi; echo 'Cua Driver daemon is not running'; exit 1;;\n\
+                 stop) if [ -f \"$fake/running\" ]; then rm \"$fake/running\"; exit 0; fi; echo 'Cua Driver daemon is not running'; exit 1;;\n\
+                 call) ;;\n\
+                 *) echo \"fake cua-driver: no $1\" >&2; exit 2;;\n\
+                 esac\n\
+                 [ -f \"$fake/running\" ] || {{ echo 'Cua Driver daemon is not running' >&2; exit 1; }}\n\
+                 key=\"$4\"\n\
+                 case \"$5\" in\n\
+                 *dom_refs_v1*) key=\"$4.dom\";;\n\
+                 *semantic_v2*) key=\"$4.semantic\";;\n\
+                 *window_id*) key=\"$4.bind-$(echo \"$5\" | sed -n 's/.*\"window_id\":\\([0-9]*\\).*/\\1/p')\";;\n\
+                 esac\n\
+                 n=$(cat \"$fake/count.$key\" 2>/dev/null || echo 0)\n\
+                 echo $((n + 1)) > \"$fake/count.$key\"\n\
+                 if [ -f \"$fake/hang.$key\" ]; then : > \"$fake/sleeping\"; sleep 30; fi\n\
+                 if [ -f \"$fake/answers/$key.$n.json\" ]; then cat \"$fake/answers/$key.$n.json\"; exit 0; fi\n\
+                 if [ -f \"$fake/answers/$key.json\" ]; then cat \"$fake/answers/$key.json\"; exit 0; fi\n\
+                 echo \"fake cua-driver has no answer for $key\" >&2; exit 1",
+                cua.display()
+            ),
+        ),
+        (
+            "gh",
+            format!(
+                "fake='{}'\n\
+                 echo \"$*\" >> \"$fake/calls\"\n\
+                 if [ -f \"$fake/$3.json\" ]; then cat \"$fake/$3.json\"; else echo '[]'; fi",
+                gh.display()
+            ),
+        ),
+    ];
+    for (name, body) in scripts {
+        let script = bin.join(name);
+        fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
 
 /// Has the stand-in `claude` answer runs of `kind` with `answer`, as Claude Code's stream-json

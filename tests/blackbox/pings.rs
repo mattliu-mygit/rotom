@@ -4,7 +4,6 @@
 //! Skip change only Rotom's files, and Open hands the message's link to macOS's `open`.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
 use serde_json::{Value, json};
 
@@ -310,28 +309,9 @@ fn open_hands_the_link_to_open_and_refuses_one_off_the_workspace() {
     assert_eq!(rotom.poll_once()["added"], 1);
     let ping = id("ping", TEAM.id, &reply);
 
-    // A fake `open` on PATH that records its arguments.
-    let bin = rotom.root.join("bin");
-    fs::create_dir_all(&bin).unwrap();
+    // The stand-in `open` on PATH records its arguments.
     let opened = rotom.root.join("opened");
-    let script = bin.join("open");
-    fs::write(
-        &script,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n",
-            opened.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:/usr/bin:/bin", bin.display());
-    let open = |id: &str| {
-        rotom
-            .command(&["open", "--item", id])
-            .env("PATH", &path)
-            .output()
-            .unwrap()
-    };
+    let open = |id: &str| rotom.command(&["open", "--item", id]).output().unwrap();
 
     let out = open(&ping);
     assert!(
