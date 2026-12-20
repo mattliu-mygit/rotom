@@ -26,8 +26,9 @@ pub enum Why {
 /// How Matt copies a session into the Keychain.
 fn how_to_copy() -> String {
     format!(
-        "Copy it in with `{}` (the xoxc- token) and `{}` (the d cookie, xoxd-…), then run Sign in \
-         to Slack.",
+        "Sign in to Slack in Safari or Firefox, not Chrome or Edge: those tie the session to the \
+         browser, so Slack refuses a copy of it (dbsc_cookie_invalid). Copy the xoxc- token and run \
+         `{}`, then copy the d cookie (xoxd-…) and run `{}`. Then run Sign in to Slack.",
         secrets::add_command(secrets::SLACK_TOKEN),
         secrets::add_command(secrets::SLACK_COOKIE)
     )

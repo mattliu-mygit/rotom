@@ -263,8 +263,9 @@ fn a_session_slack_refuses_shows_the_sign_in_blocker_until_sign_in_succeeds() {
     for words in [
         "Slack sign-in expired",
         "(invalid_auth)",
-        "security add-generic-password -U -s rotom -a slack-token -w",
-        "security add-generic-password -U -s rotom -a slack-cookie -w",
+        "Safari or Firefox",
+        "printf 'add-generic-password -U -s rotom -a slack-token -w \"%s\"\\n' \"$(pbpaste)\" | security -i",
+        "printf 'add-generic-password -U -s rotom -a slack-cookie -w \"%s\"\\n' \"$(pbpaste)\" | security -i",
         "Sign in to Slack",
     ] {
         assert!(title.contains(words), "{words}: {title}");
@@ -275,6 +276,24 @@ fn a_session_slack_refuses_shows_the_sign_in_blocker_until_sign_in_succeeds() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("Slack sign-in expired"), "{stderr}");
     assert!(stderr.contains("-a slack-cookie -w"), "{stderr}");
+}
+
+#[test]
+fn a_session_copied_from_a_device_bound_browser_counts_as_signed_out() {
+    let World { rotom, slack, .. } = world();
+    slack.fail("auth.test", Some("dbsc_cookie_invalid"));
+    let out = rotom.run(&["sign-in"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    for words in [
+        "Slack sign-in expired",
+        "(dbsc_cookie_invalid)",
+        "Safari or Firefox",
+    ] {
+        assert!(stderr.contains(words), "{words}: {stderr}");
+    }
+    let status = rotom.checked_status();
+    assert_eq!(status["blockers"][0]["id"], "slack-sign-in");
 }
 
 #[test]

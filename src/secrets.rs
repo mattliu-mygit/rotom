@@ -16,9 +16,14 @@ pub const SLACK_COOKIE: &str = "slack-cookie";
 /// A Devin API token (personal access token or service user) for Devin's v3 API.
 pub const DEVIN_TOKEN: &str = "devin-token";
 
-/// The command that copies `account` into the Keychain, prompting for its value.
+/// The command that copies the clipboard into `account`. It pipes the value into `security -i`
+/// because the prompt of `security add-generic-password -w` keeps only the first 128 characters,
+/// and Slack's `d` cookie is longer.
 pub fn add_command(account: &str) -> String {
-    format!("security add-generic-password -U -s {SERVICE} -a {account} -w")
+    format!(
+        "printf 'add-generic-password -U -s {SERVICE} -a {account} -w \"%s\"\\n' \"$(pbpaste)\" \
+         | security -i"
+    )
 }
 
 /// The secret `account` holds, or None when the Keychain has no such item or it is empty.

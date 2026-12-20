@@ -16,6 +16,9 @@ const SIGNED_OUT: &[&str] = &[
     "token_revoked",
     "token_expired",
     "account_inactive",
+    // Chrome and Edge bind sessions made after 2026-11-16 to the device (Device Bound Session
+    // Credentials), so Slack answers a copy of their cookie with this, as HTTP 403.
+    "dbsc_cookie_invalid",
 ];
 
 pub enum Error {
