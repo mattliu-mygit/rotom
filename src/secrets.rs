@@ -4,7 +4,9 @@
 //! through Security.framework and never writes them to a file, an argument, or a log.
 //!
 //! Tests can't use the Keychain, so a debug build reads `ROTOM_TEST_SECRETS`, the path of a JSON
-//! object from account to value, instead whenever it is set; a release build ignores it.
+//! object from account to value, instead whenever it is set; a release build ignores it. Off macOS
+//! there is no Keychain, so Rotom builds there (for its tests, which review sandboxes run on Linux)
+//! with a stand-in that says secrets need macOS.
 
 use crate::Result;
 
@@ -35,6 +37,7 @@ pub fn read(account: &str) -> Result<Option<String>> {
     keychain(account)
 }
 
+#[cfg(target_os = "macos")]
 fn keychain(account: &str) -> Result<Option<String>> {
     /// Security.framework's errSecItemNotFound.
     const ITEM_NOT_FOUND: i32 = -25300;
@@ -50,6 +53,15 @@ fn keychain(account: &str) -> Result<Option<String>> {
             "can't read the Keychain item {SERVICE}/{account}: {error}"
         )),
     }
+}
+
+/// Off macOS there is no Keychain to read: every secret is an error, never a missing one, so a
+/// Slack or Devin call says why instead of asking Matt to add a secret he already added.
+#[cfg(not(target_os = "macos"))]
+fn keychain(account: &str) -> Result<Option<String>> {
+    Err(format!(
+        "can't read the Keychain item {SERVICE}/{account}: secrets need macOS's Keychain"
+    ))
 }
 
 /// `account`'s value in the JSON file at `path`; a missing file holds no secrets.

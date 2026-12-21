@@ -15,9 +15,6 @@ eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "c4b57afc67
 jiff = "1"
 jsonschema = { version = "0.63", default-features = false }
 libc = "0.2"
-# The Keychain, where Matt keeps the Slack session and the Devin token; read in-process, so no
-# secret is ever on a command line.
-security-framework = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The empty folders the judge and the drafts run in, removed when the run ends.
@@ -27,8 +24,15 @@ toml_edit = "0.25"
 # (page_types.rs); the same major version as Golem's.
 ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
 # native-tls is macOS's own TLS (Security.framework), which trusts the system trust store, where
-# a corporate TLS proxy's CA may be installed; rustls with webpki roots refuses such a proxy.
+# a corporate TLS proxy's CA may be installed; rustls with webpki roots refuses such a proxy. On
+# Linux, where only the tests run, it is OpenSSL, so a build there needs OpenSSL's headers.
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+
+# The Keychain, where Matt keeps the Slack session and the Devin token; read in-process, so no
+# secret is ever on a command line. macOS only: elsewhere (the Linux sandboxes reviews run tests in)
+# secrets.rs reads only the tests' file.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
 
 [dev-dependencies]
 tempfile = "3"
