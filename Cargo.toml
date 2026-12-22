@@ -7,7 +7,7 @@ description = "Rotom's single binary: Prompting Time's start command (rotom run)
 
 [dependencies]
 # The plugin side of Prompting Time's plugin contract, pinned by rev; bump the rev to take a new one.
-prompting-time-plugin = { git = "https://github.com/mattliu-mygit/prompting-time", rev = "c9ff3582f44db359d62c88d89edb438f5b1e6249" }
+prompting-time-plugin = { git = "https://github.com/mattliu-mygit/prompting-time", rev = "54ed758f0c0686ef488e58597193e9400dacdb8b" }
 clap = { version = "4", features = ["derive"] }
 # Runs the AI judge and the reply drafts through the agent CLI the settings name; pinned by rev, the
 # one Whooper pins, so the two share eevee's transitive versions. Bump the rev to take a new eevee.
