@@ -1,8 +1,8 @@
 //! Requests: `request` hands Matt's words to the running Rotom as a new chat in eevee-chat's store,
 //! whose host starts Rotom's Cua daemon for requests and a Claude, Devin, or Codex session with
 //! that daemon as its one MCP server; approvals wait for `request-answer`, a confirm action; the
-//! daemon stops when the request ends, on `request-stop`, and on SIGTERM. The agents are the
-//! stand-ins in tests/fixtures/agents, and Cua the stand-in `cua-driver`.
+//! daemon stops when the request ends, on `request-stop`, and on SIGTERM. The agents are eevee's
+//! stand-ins (`eevee::fake`), and Cua the stand-in `cua-driver`.
 
 use std::fs;
 use std::time::Duration;
@@ -187,21 +187,31 @@ fn a_request_runs_claude_with_cua_on_rotoms_request_socket_and_stops_cua_when_it
 }
 
 #[test]
-fn a_codex_request_calls_cuas_tools_without_asking_and_asks_before_a_command() {
+fn claude_and_devin_call_cuas_tools_without_asking() {
+    for ai in ["Claude Code", "Devin"] {
+        let (rotom, _run) = running(ai);
+        rotom.cua_answer("get_guide", json!({"guide": "Cua"}));
+        rotom.ok(&["request", r#"mcp cua get_guide {}"#]);
+        wait_state(&rotom, "done");
+        assert_eq!(answer(&rotom), r#"The tool said: {"guide":"Cua"}"#, "{ai}");
+        assert!(!kinds(&rotom).contains(&"approval".to_owned()), "{ai}");
+        assert!(
+            rotom.cua_calls().contains(&"mcp-call get_guide".to_owned()),
+            "{ai}"
+        );
+        wait_daemon_stopped(&rotom);
+    }
+}
+
+#[test]
+fn a_codex_request_approves_cuas_tools_and_asks_before_a_command() {
     let (rotom, _run) = running("Codex CLI");
-    rotom.cua_answer("get_guide", json!({"guide": "Cua"}));
-    rotom.ok(&["request", r#"mcp cua get_guide {}"#]);
-    wait_state(&rotom, "done");
-    // The stand-in asks before an unapproved server's tool call, as Codex 0.162.1 does at ask,
-    // which would fail the turn; Cua's is approved, so the call ran without asking.
-    assert_eq!(
-        answer(&rotom),
-        r#"The tool said: {"guide":"Cua"} (tools: get_guide, list_windows)"#
-    );
-    assert!(!kinds(&rotom).contains(&"approval".to_owned()));
-    assert!(rotom.cua_calls().contains(&"mcp-call get_guide".to_owned()));
-    let request = view(&rotom)["request"]["id"].as_str().unwrap().to_owned();
-    // thread/start names exactly one MCP server: Cua, on Rotom's socket for requests, approved.
+    // A command waits for Matt's confirmed answer.
+    rotom.ok(&["request", "approve the note"]);
+    let (request, approval) = wait_approval(&rotom);
+    let id = approval["id"].as_str().unwrap().to_owned();
+    // thread/start names exactly one MCP server: Cua, on Rotom's socket for requests, whose tools
+    // Codex runs without asking.
     let transcripts = rotom.state.join("chats").join(&request).join("transcript");
     let stream = fs::read_dir(&transcripts)
         .unwrap()
@@ -226,12 +236,6 @@ fn a_codex_request_calls_cuas_tools_without_asking_and_asks_before_a_command() {
             "default_tools_approval_mode": "approve",
         }})
     );
-    wait_daemon_stopped(&rotom);
-
-    // A command still waits for Matt's confirmed answer.
-    rotom.ok(&["request", "approve the build"]);
-    let (request, approval) = wait_approval(&rotom);
-    let id = approval["id"].as_str().unwrap().to_owned();
     let printed = rotom.ok(&["request-answer", &request, &id, "decline", "--print"]);
     rotom.ok(&[
         "request-answer",
@@ -242,8 +246,8 @@ fn a_codex_request_calls_cuas_tools_without_asking_and_asks_before_a_command() {
         &fingerprint(&printed),
     ]);
     wait_state(&rotom, "done");
-    assert_eq!(answer(&rotom), "Chose decline.");
-    assert_eq!(rotom.sessions("codex").len(), 2);
+    assert_eq!(answer(&rotom), "decline");
+    assert_eq!(rotom.sessions("codex").len(), 1);
     wait_daemon_stopped(&rotom);
 }
 
@@ -371,10 +375,10 @@ fn a_stale_request_daemon_is_stopped_before_the_start() {
 #[test]
 fn an_approval_is_answered_only_through_the_confirmed_answer() {
     let (rotom, _run) = running("Claude Code");
-    rotom.ok(&["request", "approve the build"]);
+    rotom.ok(&["request", "approve the note"]);
     let (request, approval) = wait_approval(&rotom);
     let id = approval["id"].as_str().unwrap().to_owned();
-    assert_eq!(approval["title"], "make build");
+    assert_eq!(approval["title"], "Write notes.txt");
     let options: Vec<&str> = approval["options"]
         .as_array()
         .unwrap()
@@ -386,7 +390,10 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
     // While it waits, the row needs Matt.
     let status = rotom.checked_status();
     assert_eq!(status["items"][0]["group"], "approval");
-    assert_eq!(status["items"][0]["detail"], "Claude Code asks: make build");
+    assert_eq!(
+        status["items"][0]["detail"],
+        "Claude Code asks: Write notes.txt"
+    );
 
     // An answer the agent could plant in the store, with a fingerprint Matt never confirmed,
     // answers nothing.
@@ -418,8 +425,8 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
     );
     let shown: Value = serde_json::from_str(&fs::read_to_string(&shown_file).unwrap()).unwrap();
     assert_eq!(shown["answer"], "Allow");
-    assert_eq!(shown["agent_asks"], "make build");
-    assert_eq!(shown["context"], "Rotom request: approve the build");
+    assert_eq!(shown["agent_asks"], "Write notes.txt");
+    assert_eq!(shown["context"], "Rotom request: approve the note");
     assert_eq!(view(&rotom)["chat"]["status"], "needs_you");
     let confirmed = [
         "request-answer",
@@ -438,9 +445,9 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
     );
     assert_eq!(view(&rotom)["chat"]["status"], "needs_you");
     let out = rotom.ok(&confirmed);
-    assert_eq!(out, "Answered make build: Allow\n");
+    assert_eq!(out, "Answered Write notes.txt: Allow\n");
     wait_state(&rotom, "done");
-    assert_eq!(answer(&rotom), "Ran it.");
+    assert_eq!(answer(&rotom), "Wrote it.");
     // The agent's call shows as its step, done once it ran.
     let steps: Vec<Value> = items(&rotom)
         .into_iter()
@@ -449,7 +456,11 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
     assert_eq!(steps.len(), 1, "{steps:?}");
     assert_eq!(
         (&steps[0]["title"], &steps[0]["tool"], &steps[0]["status"]),
-        (&json!("make build"), &json!("execute"), &json!("completed"))
+        (
+            &json!("Write notes.txt"),
+            &json!("edit"),
+            &json!("completed")
+        )
     );
     let answered: Vec<Value> = items(&rotom)
         .into_iter()
@@ -463,7 +474,7 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
 #[test]
 fn an_answer_changed_after_print_answers_nothing_and_exits_13() {
     let (rotom, _run) = running("Claude Code");
-    rotom.ok(&["request", "approve the build"]);
+    rotom.ok(&["request", "approve the note"]);
     let (request, approval) = wait_approval(&rotom);
     let id = approval["id"].as_str().unwrap().to_owned();
     let waits = || view(&rotom)["chat"]["status"] == "needs_you";
@@ -535,7 +546,7 @@ fn an_answer_changed_after_print_answers_nothing_and_exits_13() {
 #[test]
 fn rejecting_with_guidance_gives_the_agent_matts_words() {
     let (rotom, _run) = running("Claude Code");
-    rotom.ok(&["request", "approve the build"]);
+    rotom.ok(&["request", "approve the note"]);
     let (request, approval) = wait_approval(&rotom);
     let id = approval["id"].as_str().unwrap().to_owned();
     let args = [
@@ -549,13 +560,13 @@ fn rejecting_with_guidance_gives_the_agent_matts_words() {
     let printed = rotom.ok(&[&args[..], &["--print"]].concat());
     assert_eq!(
         rotom.ok(&[&args[..], &["--expect", &fingerprint(&printed)]].concat()),
-        "Answered make build: Deny, with your guidance\n"
+        "Answered Write notes.txt: Deny, with your guidance\n"
     );
     wait_for("the guidance's turn to end", || {
         state_of(&rotom) == "done" && texts(&rotom, "user").len() == 2
     });
     let asked = texts(&rotom, "user");
-    assert_eq!(asked[0], "approve the build");
+    assert_eq!(asked[0], "approve the note");
     assert!(
         asked[1].ends_with("My guidance: build it with cargo"),
         "{asked:?}"
@@ -592,7 +603,7 @@ fn the_agents_question_is_answered_through_the_confirmed_answer() {
 #[test]
 fn a_devin_request_gets_cua_in_its_session_answers_approvals_and_stops_devin_when_it_ends() {
     let (rotom, _run) = running("Devin");
-    rotom.ok(&["request", "approve the build"]);
+    rotom.ok(&["request", "approve the note"]);
     let (request, approval) = wait_approval(&rotom);
     assert_eq!(rotom.sessions_running("devin").len(), 1);
     let id = approval["id"].as_str().unwrap().to_owned();

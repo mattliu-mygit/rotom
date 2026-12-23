@@ -39,6 +39,8 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 security-framework = "3"
 
 [dev-dependencies]
+# eevee's stand-in agent CLIs, which the request tests run (`eevee::fake`).
+eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "d413efae800fff951d7fbe864b9bec6672802931", features = ["fake"] }
 # Signals to the processes the tests start, and whether they still run.
 libc = "0.2"
 tempfile = "3"

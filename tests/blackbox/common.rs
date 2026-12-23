@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use eevee::registry::Cli;
 use eevee_os::spawn::Spawn;
 use serde_json::Value;
 
@@ -351,28 +352,21 @@ impl AgentRun {
     }
 }
 
-/// What each agent CLI prints for `--version`, as the real one does, at the version eevee was last
-/// tested with; eevee reads it before every run.
-const VERSIONS: [(&str, &str); 3] = [
-    ("claude", "2.1.314 (Claude Code)"),
-    ("codex", "codex-cli 0.162.1"),
-    ("devin", "devin 3000.11.234 (0123abc)"),
-];
-
-/// Writes the agent CLIs' stand-ins into `<root>/bin`. `claude` records each run in
-/// `<root>/fake-claude/runs/<n>/` and prints the answer file for its kind, a judge's when its
-/// prompt holds `<pings>`, else a draft's; with none it fails. `devin` and `codex` run only
-/// sessions.
+/// Writes the agent CLIs' stand-ins into `<root>/bin`, each answering `--version` as eevee's own
+/// stand-ins do (`eevee::fake`). `claude` records each run in `<root>/fake-claude/runs/<n>/` and
+/// prints the answer file for its kind, a judge's when its prompt holds `<pings>`, else a draft's;
+/// with none it fails. `devin` and `codex` run only sessions.
 fn fake_agents(root: &Path) {
     let bin = root.join("bin");
     let fake = root.join("fake-claude");
     fs::create_dir_all(fake.join("runs")).unwrap();
-    for (name, version) in VERSIONS {
+    let stand_ins = eevee::fake::stand_ins(&root.join("stand-ins")).unwrap();
+    for cli in [Cli::Claude, Cli::Codex, Cli::Devin] {
+        let name = cli.binary();
         // A session (Claude's `--permission-prompt-tool stdio`, Devin's `acp`, Codex's
         // `app-server`) records its command line in `<root>/fake-<name>/sessions/<n>.argv` and
-        // its process id in `<root>/fake-<name>/pids/<n>`, and becomes the stand-in in
-        // tests/fixtures/agents.
-        let session = |fixture: &str, marker: &str| {
+        // its process id in `<root>/fake-<name>/pids/<n>`, and becomes eevee's stand-in.
+        let session = |stand_in: &Path, marker: &str| {
             format!(
                 "for arg in \"$@\"; do if [ \"$arg\" = {marker} ]; then\n\
                  sessions='{root}/fake-{name}/sessions'; mkdir -p \"$sessions\"\n\
@@ -380,14 +374,14 @@ fn fake_agents(root: &Path) {
                  n=$(ls \"$sessions\" | wc -l | tr -d ' ')\n\
                  printf '%s\\0' \"$@\" > \"$sessions/$n.argv\"\n\
                  echo $$ > \"$pids/$n\"\n\
-                 exec /usr/bin/python3 '{fixtures}/{fixture}' \"$@\"\n\
+                 exec /usr/bin/python3 '{stand_in}' \"$@\"\n\
                  fi; done\n",
                 root = root.display(),
-                fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/agents"),
+                stand_in = stand_in.display(),
             )
         };
-        let body = match name {
-            "claude" => format!(
+        let body = match cli {
+            Cli::Claude => format!(
                 "{}fake='{}'\n\
                  n=$(ls \"$fake/runs\" | wc -l | tr -d ' ')\n\
                  run=\"$fake/runs/$n\"\n\
@@ -398,16 +392,16 @@ fn fake_agents(root: &Path) {
                  if grep -q '<pings>' \"$run/stdin\"; then kind=judge; else kind=draft; fi\n\
                  echo $kind > \"$run/kind\"\n\
                  if [ -f \"$fake/$kind.jsonl\" ]; then cat \"$fake/$kind.jsonl\"; else echo \"fake claude has no $kind answer\" >&2; exit 1; fi",
-                session("claude-session", "--permission-prompt-tool"),
+                session(&stand_ins.claude_session, "--permission-prompt-tool"),
                 fake.display()
             ),
-            "devin" => format!(
+            Cli::Devin => format!(
                 "{}echo 'fake devin: only sessions are used in these tests' >&2\nexit 1",
-                session("acp-agent", "acp")
+                session(&stand_ins.acp_agent, "acp")
             ),
             _ => format!(
                 "{}echo 'fake {name}: only sessions are used in these tests' >&2\nexit 1",
-                session("codex-app-server", "app-server")
+                session(&stand_ins.codex_app_server, "app-server")
             ),
         };
         let script = bin.join(name);
@@ -415,7 +409,8 @@ fn fake_agents(root: &Path) {
         fs::write(
             &script,
             format!(
-                "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '{version}'; exit 0; fi\n{body}\n"
+                "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '{}'; exit 0; fi\n{body}\n",
+                eevee::fake::version_line(cli)
             ),
         )
         .unwrap();
