@@ -118,8 +118,6 @@ pub struct RequestResponse {
     pub chat: Option<eevee_chat::format::Chat>,
     /// The ID of the request that runs now, if one does; Rotom runs one at a time.
     pub running: Option<String>,
-    /// The newest requests, newest first, at most 20.
-    pub requests: Vec<RequestView>,
     /// The AI, model, effort, and context size the next request starts with, which the
     /// composer's picker shows and `request-choose` sets.
     #[ts(type = "AgentChoice")]

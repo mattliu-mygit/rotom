@@ -149,7 +149,7 @@ enum Command {
         #[arg(long = "item", value_name = "REQUEST_ID")]
         item: Option<String>,
     },
-    /// For the page: prints a request (by default the newest) as its chat, and the requests before it.
+    /// For the page: prints a request (by default the newest) as its chat, and which request runs now.
     RequestView {
         #[arg(long, value_name = "REQUEST_ID")]
         id: Option<String>,

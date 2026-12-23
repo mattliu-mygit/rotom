@@ -16,7 +16,7 @@
 //!   `request-answer <id> <question> --answer <text>…` the agent's questions, after Prompting
 //!   Time's confirmation of eevee-chat's text for the answer.
 //! - `request-view [--id <id>]` prints a request (by default the newest) as its chat, in
-//!   eevee-chat's format, and the requests before it, for the page.
+//!   eevee-chat's format, for the page.
 //! - `request-list [--limit <n>] [--before <cursor>] [--query <text>]` prints a page of the
 //!   requests, newest activity first, as eevee-chat lists chats, for the page's history.
 //! - `request-choices [--refresh] <ai>` lists an AI's models and efforts, and `request-choose
@@ -49,8 +49,6 @@ use crate::{Result, cua, send, state};
 /// How long `request` waits for `rotom run` to take it, and `request-stop` for it to stop.
 const TAKE_WAIT: Duration = Duration::from_secs(10);
 const STOP_WAIT: Duration = Duration::from_secs(20);
-/// The most earlier requests `request-view` lists.
-const EARLIER: usize = 20;
 /// How many requests a page of `request-list` holds unless `--limit` says.
 pub const LIST_DEFAULT: u16 = 50;
 
@@ -297,11 +295,16 @@ pub fn summary(chat: &ChatId, stored: &Stored) -> RequestView {
             .ok()
             .and_then(|choice| choice.model),
         state,
-        created_at: at
-            .and_then(|ms| Timestamp::from_millisecond(ms as i64).ok())
-            .unwrap_or(Timestamp::UNIX_EPOCH)
-            .to_string(),
+        created_at: rfc3339(at),
     }
+}
+
+/// `ms`, milliseconds since the Unix epoch, in RFC 3339, as the page and Prompting Time read
+/// times; the epoch when there is none.
+pub fn rfc3339(ms: Option<u64>) -> String {
+    ms.and_then(|ms| Timestamp::from_millisecond(ms as i64).ok())
+        .unwrap_or(Timestamp::UNIX_EPOCH)
+        .to_string()
 }
 
 /// The line naming the request in each confirmation of an answer to its agent.
@@ -422,16 +425,14 @@ pub fn stop(id: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// `request-view [--id <id>]`: prints request `id`, or the newest, as its chat, with the requests
-/// before it. It reads each listed request's chat whole: keep a summary beside `request-chats` if
-/// the list ever reads slowly.
+/// `request-view [--id <id>]`: prints request `id`, or the newest, as its chat, and which request
+/// runs now. The page lists the others with `request-list`.
 pub fn view(id: Option<&str>) -> Result<()> {
     let state = state::dir()?;
     let store = store(&state)?;
-    let mut ids = ids(&state);
     let chosen = match id {
         Some(id) => Some(parse(id)?),
-        None => ids.last().cloned(),
+        None => ids(&state).pop(),
     };
     let (request, chat) = match &chosen {
         Some(chat) => {
@@ -443,22 +444,12 @@ pub fn view(id: Option<&str>) -> Result<()> {
         }
         None => (None, None),
     };
-    ids.reverse();
-    let requests: Vec<RequestView> = ids
-        .iter()
-        .filter_map(|chat| Some(summary(chat, &store.read(chat).ok()?)))
-        .take(EARLIER)
-        .collect();
-    let running = requests
-        .first()
-        .filter(|newest| matches!(newest.state, RequestState::Queued | RequestState::Running))
-        .map(|newest| newest.id.clone());
+    let running = running(&state, &store).map(|(chat, _)| chat.to_string());
     let response = RequestResponse {
         format: 1,
         request,
         chat,
         running,
-        requests,
         next: next_choice(&state)?,
     };
     println!(

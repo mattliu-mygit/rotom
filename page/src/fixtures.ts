@@ -114,7 +114,7 @@ export function requestAnswer(chat: Partial<ChatState> = {}, request: Partial<Re
   };
   const state: ChatState = { format: 1, id: shown.id, status: "running", items: [], queue: [], queue_held: false, context: null, ...chat };
   const running = shown.state === "running" || shown.state === "queued" ? shown.id : null;
-  return { format: 1, request: shown, chat: state, running, requests: [shown], next: { ai: "claude" } };
+  return { format: 1, request: shown, chat: state, running, next: { ai: "claude" } };
 }
 
 /** The agent read a page, whose text is untrusted, and asks to run a command: a step for each

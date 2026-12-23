@@ -128,7 +128,11 @@ fn request_item(state: &Path) -> Option<Item> {
         detail,
         dot,
         project: None,
-        updated_at: request.created_at.clone(),
+        // When the chat last got an item, such as the approval it waits on: Prompting Time
+        // shows a row Matt hid again once this changes.
+        updated_at: (stored.head.summary.as_ref())
+            .map(|summary| crate::request::rfc3339(Some(summary.last_at)))
+            .unwrap_or(request.created_at),
         route: format!("/request/{}", request.id),
         actions: vec!["request-stop".into()],
     })

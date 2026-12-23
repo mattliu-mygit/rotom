@@ -26,6 +26,11 @@ fn view(rotom: &Rotom) -> Value {
     serde_json::from_str(&rotom.ok(&["request-view"])).unwrap()
 }
 
+/// The first page of `request-list`.
+fn request_list(rotom: &Rotom) -> Value {
+    serde_json::from_str(&rotom.ok(&["request-list"])).unwrap()
+}
+
 fn state_of(rotom: &Rotom) -> String {
     view(rotom)["request"]["state"]
         .as_str()
@@ -307,7 +312,7 @@ fn request_stop_stops_the_agent_and_the_daemon_and_one_runs_at_a_time() {
     assert_eq!(shown["chat"]["status"], "idle");
     assert_eq!(items(&rotom).last().unwrap()["reason"], "interrupted");
     assert_eq!(shown["running"], Value::Null);
-    assert_eq!(view(&rotom)["requests"].as_array().unwrap().len(), 1);
+    assert_eq!(request_list(&rotom)["chats"].as_array().unwrap().len(), 1);
     assert_eq!(rotom.ok(&["request-stop"]), "No request is running.\n");
 }
 
@@ -403,6 +408,13 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
     assert_eq!(
         status["items"][0]["detail"],
         "Claude Code asks: Write notes.txt"
+    );
+    // Its time is the approval's, after Matt asked, so Prompting Time shows the row again if he
+    // hid it before.
+    let time = |value: &Value| value.as_str().unwrap().parse::<jiff::Timestamp>().unwrap();
+    assert!(
+        time(&status["items"][0]["updated_at"]) > time(&view(&rotom)["request"]["created_at"]),
+        "{status}"
     );
 
     // An answer the agent could plant in the store, with a fingerprint Matt never confirmed,
@@ -584,7 +596,7 @@ fn rejecting_with_guidance_gives_the_agent_matts_words() {
     // The agent got the guidance as its next message, which the stand-in answers "Hello.".
     assert_eq!(answer(&rotom), "Hello.");
     // One request, on one session.
-    assert_eq!(view(&rotom)["requests"].as_array().unwrap().len(), 1);
+    assert_eq!(request_list(&rotom)["chats"].as_array().unwrap().len(), 1);
 }
 
 #[test]

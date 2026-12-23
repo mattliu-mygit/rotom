@@ -96,10 +96,6 @@ chat: ChatState | null,
  */
 running: string | null, 
 /**
- * The newest requests, newest first, at most 20.
- */
-requests: Array<RequestView>, 
-/**
  * The AI, model, effort, and context size the next request starts with, which the
  * composer's picker shows and `request-choose` sets.
  */
