@@ -59,6 +59,26 @@ rewrites it, and `cargo test` fails while it is stale.
 `linux/amd64`, the Debian release of Prompting Time's server image), each with a `.sha256`. Each
 holds one folder with HEAD's files, the built page, and `libexec/rotom`, which `bin/rotom` runs.
 
+## Prompting Time's cloud instance
+
+There Rotom runs from the Linux archive as a user of its own, with no Keychain, Cua Driver,
+`open`, or Chrome, and no `gh` login, since Prompting Time keeps its own from plugins.
+
+- **Works:** polls, with their link swaps and pings, the AI's suggestions and drafts, Send, the
+  page, and settings, with the Slack session and Devin token in `<state>/secrets/`, files Rotom's
+  user owns with mode 600. A Devin session's pull request is found only through Devin's API.
+- **Refuses, saying why:** Open, Sign in to Devin, Devin's pages in Chrome, and requests; GitHub's
+  search fails for want of a `gh` login.
+- **Storage:** the state folder, which the cloud snapshots, keeps tasks, the action log, settings,
+  the secret files, the requests' chats, and the confirm requests; the cache folder keeps the AIs'
+  model lists and Devin's page reads.
+- **Hosts it reaches:** the Slack workspace's address (`<name>.slack.com` or
+  `<name>.enterprise.slack.com`); with a Devin token, Devin's API (`api.devin.ai`,
+  `api.devinenterprise.com`, or `api.<name>.devinenterprise.com`); `api.github.com` for `gh`; and
+  the hosts of the AI the `ai` setting names: `api.anthropic.com` for Claude Code, `chatgpt.com`
+  and `api.openai.com` for Codex CLI (`auth.openai.com` to sign in), and `app.devin.ai` and
+  `api.devin.ai` for Devin, or the servers a Devin login names.
+
 ## Shared code
 
 What another product needs too lives in a shared library, and Rotom uses it rather than a copy:

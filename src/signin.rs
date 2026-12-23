@@ -1,8 +1,8 @@
 //! `sign-in`, and the "Sign in to Slack" blocker.
 //!
 //! Rotom has no login window: Matt copies his Slack browser session into the Keychain by hand, or
-//! off macOS into Rotom's secret files (the `xoxc-` token and the `d` cookie, `secrets.rs`). `sign-in` checks that session with Slack's
-//! `auth.test` and says who it belongs to. When a poll finds no session, or Slack refuses it,
+//! off macOS into Rotom's secret files (the `xoxc-` token and the `d` cookie, `secrets.rs`).
+//! `sign-in` checks that session with Slack's `auth.test` and says who it belongs to. When a poll finds no session, or Slack refuses it,
 //! Rotom writes `<state>/slack-sign-in`, which `status` shows as a blocker whose action is
 //! `sign-in`; a poll or `sign-in` that Slack accepts removes it.
 
@@ -90,8 +90,8 @@ pub fn blocker(state: &Path) -> Option<Blocker> {
     })
 }
 
-/// `sign-in`: checks the session in the Keychain, or the secret files, with `auth.test` and says who it is signed in as,
-/// or refuses with how to copy one in.
+/// `sign-in`: checks the session in the Keychain, or the secret files, with `auth.test` and says who
+/// it is signed in as, or refuses with how to copy one in.
 pub fn sign_in() -> Result<()> {
     let state = state::dir()?;
     let settings = settings::load(&state)?;

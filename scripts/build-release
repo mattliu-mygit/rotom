@@ -78,8 +78,9 @@ pack() {
   "${@:2}" "$folder/libexec/rotom"
   chmod 755 "$folder/libexec/rotom"
   local archive="$name-$platform.tar.gz"
-  # COPYFILE_DISABLE keeps macOS's tar from adding ._ files for extended attributes.
-  COPYFILE_DISABLE=1 tar -czf "release/$archive" -C "$stage/$platform" "$name"
+  # COPYFILE_DISABLE keeps macOS's tar from adding ._ files for extended attributes, and
+  # --no-xattrs from adding them as headers, which GNU tar on Linux warns about at every file.
+  COPYFILE_DISABLE=1 tar --no-xattrs -czf "release/$archive" -C "$stage/$platform" "$name"
   (cd release && shasum -a 256 "$archive" > "$archive.sha256")
   echo "release/$archive"
   echo "release/$archive.sha256"

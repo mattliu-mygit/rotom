@@ -1,10 +1,11 @@
 //! A throwaway Rotom: a temporary folder for `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `HOME`, so no
-//! test reads or writes the real state or cache folder, and `rotom run` copies that tests start and stop. Its secrets come
-//! from `<root>/secrets.json` (`ROTOM_TEST_SECRETS`), never the Keychain, and its Slack and Devin
-//! APIs are fakes on 127.0.0.1, or a closed port when a test sets none. Its `PATH` starts with
-//! `<root>/bin`, which holds stand-ins for the agent CLIs (`claude`, `devin`, `codex`), so no
-//! test runs a real one: `claude` records each run and answers the judge with no suggestions and a
-//! draft with an error, until a test gives it answers (`Rotom::answer_judge`, `answer_draft`).
+//! test reads or writes the real state or cache folder, and `rotom run` copies that tests start and
+//! stop. Its secrets come from `<root>/secrets.json` (`ROTOM_TEST_SECRETS`), never the Keychain,
+//! and its Slack and Devin APIs are fakes on 127.0.0.1, or a closed port when a test sets none. Its
+//! `PATH` starts with `<root>/bin`, which holds stand-ins for the agent CLIs (`claude`, `devin`,
+//! `codex`), so no test runs a real one: `claude` records each run and answers the judge with no
+//! suggestions and a draft with an error, until a test gives it answers (`Rotom::answer_judge`,
+//! `answer_draft`).
 //!
 //! `<root>/bin` also holds stand-ins for `open`, `cua-driver`, and `gh`, so no test launches an app,
 //! drives Chrome, or searches GitHub: `open` records its arguments in `<root>/opened`; `cua-driver`
