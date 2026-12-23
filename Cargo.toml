@@ -9,11 +9,13 @@ description = "Rotom's single binary: Prompting Time's start command (rotom run)
 # The plugin side of Prompting Time's plugin contract, pinned by rev; bump the rev to take a new one.
 prompting-time-plugin = { git = "https://github.com/mattliu-mygit/prompting-time", rev = "54ed758f0c0686ef488e58597193e9400dacdb8b" }
 clap = { version = "4", features = ["derive"] }
-# Runs the AI judge and the reply drafts through the agent CLI the settings name; pinned by rev, the
-# one Whooper pins, so the two share eevee's transitive versions. Bump the rev to take a new eevee.
-eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "c4b57afc672d9f770e8838393aeec0945496df3d" }
+# Runs the AI judge and the reply drafts through the agent CLI the settings name, and requests
+# through eevee-chat, eevee's chat layer, from the same rev; bump both revs together to take a new
+# eevee.
+eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "9a3ba950c874cbc3d391933d19698e6e59c5ca25" }
+eevee-chat = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "9a3ba950c874cbc3d391933d19698e6e59c5ca25" }
 jiff = "1"
-jsonschema = { version = "0.63", default-features = false }
+jsonschema = { version = "0.65", default-features = false }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
