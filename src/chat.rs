@@ -27,8 +27,7 @@
 //! Cua's as its one MCP server, approved in its thread's config so its tools run without asking.
 //!
 //! When `rotom run` starts, the host ends a turn a killed Rotom left running, with a note, and
-//! runs a message that was waiting. Before that, the old request folders are converted once
-//! (`convert.rs`).
+//! runs a message that was waiting.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -50,7 +49,7 @@ use tempfile::TempDir;
 
 use crate::cua::{self, Daemon, StartError};
 use crate::settings::Ai;
-use crate::{Result, convert, log, state};
+use crate::{Result, log, state};
 
 /// How long one turn may run, approvals included. The request as a whole has no limit: a turn
 /// after its first starts only from guidance Matt confirmed (Codex takes it into the running
@@ -89,12 +88,9 @@ struct Equipment {
     _folder: TempDir,
 }
 
-/// The thread's body: converts old requests, then runs the requests' chats until Rotom is
-/// stopping. The host closes each session before it returns, which stops its daemon.
+/// The thread's body: runs the requests' chats until Rotom is stopping. The host closes each
+/// session before it returns, which stops its daemon.
 pub fn serve(state: PathBuf) {
-    if let Err(error) = convert::convert(&state) {
-        eprintln!("{} {error}", Timestamp::now());
-    }
     let store = match FileStore::new(&state) {
         Ok(store) => store,
         Err(error) => {

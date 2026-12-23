@@ -5,7 +5,6 @@ mod actions;
 mod agent;
 mod chat;
 mod child;
-mod convert;
 mod cua;
 mod cua_steps;
 mod devin;
