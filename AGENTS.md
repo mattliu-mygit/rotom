@@ -1,0 +1,87 @@
+# Rotom
+
+A Prompting Time plugin that watches Slack for chores and does them once you confirm: it swaps
+the Devin session links in your messages for the pull requests the sessions opened, lists what
+pinged you, drafts replies with an AI, and hands requests in your words to an agent that acts in
+Chrome and Slack through a Cua Driver of Rotom's own. One Rust binary: `bin/rotom` runs
+`libexec/rotom`, `rotom run` is the start command, and every other subcommand is an action in
+`prompting-time-plugin.json`. The page is Solid on `solid-ditto`, in `page/`.
+
+## Checks before pushing
+
+There is no CI, so run the checks here. Run what covers the change: fmt and clippy, plus the
+tests for the code you touched (`cargo test --bin rotom <module>` for unit tests,
+`cargo test --test blackbox <module>` for the black-box ones, and `npm test` in `page/` for the
+page). Run the whole list for a broad change, such as a dependency bump:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test -- --test-threads=4   # unit tests, and tests/blackbox against a throwaway state folder
+(cd page && npm ci && npm test && npm run typecheck && npm run build)
+```
+
+`page/src/api.gen.ts` is generated from `src/page_types.rs`; `npm run generate:types` in `page/`
+rewrites it, and `cargo test` fails while it is stale.
+
+## Layout
+
+- `src/run.rs`: `rotom run`, which holds the run lock, polls on the schedule, and runs requests on
+  a thread of their own; `round` asks it to poll now.
+- `src/poll.rs`, `src/rules.rs`, `src/devin.rs`: a poll's link swaps and pings, the swap rule, and
+  the lookup of a Devin session's pull request (Devin's API, then `gh`, then the session's page in
+  Rotom's Chrome, `src/cua_steps.rs`).
+- `src/slack/`: Slack's Web API with the browser session from the Keychain (`src/secrets.rs`);
+  only `slack/write.rs` changes Slack, and only `send` calls it.
+- `src/judge.rs`, `src/draft.rs`, `src/agent.rs`: the AI that suggests which pings need a reply
+  and drafts replies, one eevee run each, with no tools.
+- `src/request.rs`, `src/chat.rs`: requests, each an eevee-chat chat that eevee-chat's host runs
+  inside `rotom run`, with Rotom's Cua daemon for requests (`src/cua.rs`) as the agent's one tool
+  server.
+- `src/send.rs`: the confirm action that edits or posts in Slack; `request-answer` in
+  `src/request.rs` is the other confirm action.
+- `src/status.rs`, `src/page.rs`, `src/page_types.rs`: what Prompting Time's row and Rotom's page
+  read. `src/settings.rs`: `settings.toml`, checked against `schemas/settings.json`.
+- `src/child.rs`: runs `gh`, `open`, and `cua-driver` with a time limit.
+- `tests/blackbox/`: the real binary against a throwaway `XDG_STATE_HOME` and `HOME`, with fake
+  Slack and Devin APIs on 127.0.0.1 and stand-ins on `PATH` for the agent CLIs (eevee's), `gh`,
+  `open`, and `cua-driver`; no test reads the Keychain or the real state folder.
+
+## Shared code
+
+What another product needs too lives in a shared library, and Rotom uses it rather than a copy:
+
+- `eevee` and `eevee-chat` run the agent CLIs and the requests' chats.
+- `eevee-os` gives the state folder, the stop flag on SIGTERM, SIGINT, and SIGHUP, the
+  time-limited runner, whole-file writes, and the settings file. Every child process starts under
+  its spawn lock; `clippy.toml` refuses std's own spawn, output, and status.
+- `prompting-time-plugin` is the plugin side of Prompting Time's contract: confirm actions, the
+  run lock, progress lines, status format 2, and the schemas the tests check against.
+- `solid-ditto` is the page's components, its chat, and its side of the page protocol
+  (`solid-ditto/plugin-page`).
+
+## Taking a new eevee or Ditto
+
+Every product moves to the same eevee commit and Ditto version in one pass.
+
+- **eevee:** read eevee's `AGENTS.md`, "Taking a new eevee", and the subjects with `!` in
+  `git log --oneline <old>..<new>`. Set the one rev on `eevee`, `eevee-chat`, `eevee-os`, and the
+  `eevee` dev-dependency, and on `prompting-time-plugin`'s rev, which pins its own `eevee-os`: take
+  the plugin crate's commit that pins the same eevee rev, or the build has two `eevee-os`
+  (`cargo tree -i eevee-os` shows one). Run `cargo update -p eevee -p eevee-chat -p eevee-os -p
+  prompting-time-plugin`, then the checks. The tests use eevee's stand-in CLIs (`eevee::fake`), so
+  there is nothing to copy.
+- **Ditto:** read the release commits since the version `page/package.json` names: a breaking
+  change says what to do instead. Set the exact version, `npm install` in `page/` to update the
+  lockfile, then the page's checks.
+
+## Rules
+
+- **This repository is public** (github.com/mattliu-mygit/rotom). Commit nothing that isn't: no
+  personal paths, no employer names or hosts, no real IDs or tokens. Fixtures and tests use
+  stand-ins such as `example.slack.com` and `example.devinenterprise.com`.
+- **Only a confirmed action changes Slack.** `send` posts or edits only after Prompting Time's
+  confirmation (`--print`, then `--expect <fingerprint>`), and `request-answer` answers an agent
+  only the same way; both refuse `--expect` from a process an agent started. A request's agent
+  may act in Chrome and Slack without asking, which Matt accepted; anything else its CLI asks
+  about waits for his confirmed answer.
