@@ -374,6 +374,16 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
     assert_eq!(out, "Answered make build: Allow\n");
     wait_state(&rotom, "done");
     assert_eq!(answer(&rotom), "Ran it.");
+    // The agent's call shows as its step, done once it ran.
+    let steps: Vec<Value> = items(&rotom)
+        .into_iter()
+        .filter(|item| item["kind"] == "step")
+        .collect();
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(
+        (&steps[0]["title"], &steps[0]["tool"], &steps[0]["status"]),
+        (&json!("make build"), &json!("execute"), &json!("completed"))
+    );
     let answered: Vec<Value> = items(&rotom)
         .into_iter()
         .filter(|item| item["kind"] == "approval")

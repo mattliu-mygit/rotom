@@ -6,8 +6,8 @@ per line: the client's `control_request` initialize, user messages, `control_req
 and the `control_response`s that answer its own `can_use_tool` permission prompts. What a user
 message does depends on its text:
 
-- "approve": a Bash call, then a permission prompt for it (request-1); the turn ends with a
-  message saying whether it was allowed, and the deny message when it wasn't.
+- "approve": a Bash call, then a permission prompt for it (request-1); the call's result, then a
+  message saying whether it was allowed, and the deny message when it wasn't, end the turn.
 - "question": AskUserQuestion's permission prompt (request-2) asking one question; the turn ends
   with a message naming the answer.
 - "slow": starts a message and holds its turn until interrupted.
@@ -52,6 +52,13 @@ def assistant(content, mid):
 
 def text(words, mid):
     assistant([{"type": "text", "text": words}], mid)
+
+
+def tool_result(tool, content, error=False):
+    emit({"type": "user", "parent_tool_use_id": None, "session_id": SESSION,
+          "message": {"role": "user", "content": [
+              {"type": "tool_result", "tool_use_id": tool, "content": content,
+               "is_error": error}]}})
 
 
 def result(**extra):
@@ -123,8 +130,10 @@ def turn(words):
                 answer = message["response"]["response"]
                 break
         if answer["behavior"] == "allow":
+            tool_result("toolu-make", "Built")
             text("Ran it.", "msg-allowed")
         else:
+            tool_result("toolu-make", answer.get("message", ""), error=True)
             text("Didn't run it: " + answer.get("message", ""), "msg-denied")
         result(result="done")
         return

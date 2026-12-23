@@ -116,10 +116,13 @@ export function requestAnswer(chat: Partial<ChatState> = {}, request: Partial<Re
   return { format: 1, request: shown, chat: state, running, requests: [shown] };
 }
 
-/** The agent read a page, whose text is untrusted, and asks to run a command. */
+/** The agent read a page, whose text is untrusted, and asks to run a command: a step for each
+ * call, and the approval. */
 export const workingItems: ChatItem[] = [
   { kind: "user", id: "u1", text: "Open the Devin session in my last ping and tell me its PR", at: 1797675300000 },
+  { kind: "step", id: "s1", tool: "other", title: "mcp__cua__get_window_state", detail: null, status: "completed", started_at: 1797675302000 },
   { kind: "assistant", id: "a1", text: 'The page says <img src="x" onerror="alert(1)"> <b>PR 7</b>', streaming: false },
+  { kind: "step", id: "s2", tool: "execute", title: "gh pr view 7", detail: null, status: "pending", started_at: 1797675304000 },
   {
     kind: "approval",
     id: APPROVAL_ID,

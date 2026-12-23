@@ -19,7 +19,7 @@ export const requestRoute = (id: string) => `/request/${encodeURIComponent(id)}`
 
 /** The Request tab: a box to ask the agent (Claude Code or Devin, as Rotom's settings say) to do
  * something in Chrome or Slack, and a request's chat, drawn by solid-ditto's AgentChat: Matt's
- * words, the agent's messages, and the approvals and questions it asks, each answered through
+ * words, the agent's messages and tool steps, and the approvals and questions it asks, each answered through
  * Prompting Time's confirmation. AgentChat draws every text as text, since the agent's come from
  * web pages and Slack. Each message is a new request, and one runs at a time, so Rotom never
  * queues a message; while one runs, a message isn't sent. */

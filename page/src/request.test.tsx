@@ -30,12 +30,15 @@ describe("the Request tab", () => {
     await waitFor(() => expect(fake.calls["request-view"].at(-1)).toEqual(["--id", REQUEST_ID]));
   });
 
-  it("shows the request's chat as text, and that the agent waits on Matt", async () => {
+  it("shows the request's chat as text, each step with its status, and that the agent waits on Matt", async () => {
     const fake = rotom(waiting);
     const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
     await within(container).findByText("Open the Devin session in my last ping and tell me its PR", { selector: "p" });
     expect(container.textContent).toContain('The page says <img src="x" onerror="alert(1)"> <b>PR 7</b>');
     expect(container.querySelector(".r-chat img, .r-chat b")).toBeNull();
+    expect(within(container).getAllByText("mcp__cua__get_window_state")).toHaveLength(1);
+    expect(within(container).getByText("Done")).toBeInTheDocument();
+    expect(within(container).getByText("Waiting")).toBeInTheDocument();
     expect(within(container).getByText(/Claude Code · Running/)).toBeInTheDocument();
     expect(within(container).getByRole("heading", { name: "gh pr view 7" })).toBeInTheDocument();
     expect(within(container).getByRole("button", { name: "1 request waiting" })).toBeInTheDocument();
