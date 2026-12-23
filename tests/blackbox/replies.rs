@@ -316,9 +316,14 @@ fn reply_drafts_with_the_devin_pr_and_an_edited_draft_is_sent_with_the_mark() {
     );
     assert!(slack.calls("chat.postMessage").is_empty());
 
-    // Confirmed again, it posts exactly what Matt saw.
+    // Confirmed again, it posts exactly what Matt saw; a request's agent running it from its
+    // shell posts nothing.
     let (request, fingerprint) = print(&rotom, &id);
     assert_eq!(request["text"], "--late edit\n_sent by Rotom AI_");
+    let (code, error) = rotom.as_agent(&["send", "--item", &id, "--expect", &fingerprint]);
+    assert_eq!(code, Some(1), "{error}");
+    assert!(error.contains("only you confirm this action"), "{error}");
+    assert!(slack.calls("chat.postMessage").is_empty());
     assert_eq!(
         rotom.ok(&["send", "--item", &id, "--expect", &fingerprint]),
         "Replied in a DM.\n"

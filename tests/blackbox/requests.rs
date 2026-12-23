@@ -363,14 +363,23 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
     assert_eq!(shown["agent_asks"], "make build");
     assert_eq!(shown["context"], "Rotom request: approve the build");
     assert_eq!(view(&rotom)["chat"]["status"], "needs_you");
-    let out = rotom.ok(&[
+    let confirmed = [
         "request-answer",
         &request,
         &id,
         "allow",
         "--expect",
         &fingerprint(&printed),
-    ]);
+    ];
+    // The agent, running the confirmed answer from its shell, answers nothing.
+    let (code, error) = rotom.as_agent(&confirmed);
+    assert_eq!(code, Some(1), "{error}");
+    assert!(
+        error.contains("a request's agent started this (EEVEE_CHAT_AGENT is set)"),
+        "{error}"
+    );
+    assert_eq!(view(&rotom)["chat"]["status"], "needs_you");
+    let out = rotom.ok(&confirmed);
     assert_eq!(out, "Answered make build: Allow\n");
     wait_state(&rotom, "done");
     assert_eq!(answer(&rotom), "Ran it.");

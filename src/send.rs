@@ -35,10 +35,20 @@ pub struct ConfirmFlags {
 }
 
 impl ConfirmFlags {
-    pub fn mode(self) -> Mode {
+    /// Refuses `--expect` in a process a request's agent started, such as from its shell: Matt
+    /// confirms these actions on the page, and the agent running one would confirm it itself, as
+    /// answering its own approval or posting in Slack. This stops an agent that runs it by mistake
+    /// or because text it read told it to; one that unsets the variable first isn't stopped
+    /// (`eevee_chat::started_by_agent` says why).
+    pub fn mode(self) -> crate::Result<Mode> {
         match self.expect {
-            Some(fingerprint) => Mode::Expect(fingerprint),
-            None => Mode::Print,
+            Some(_) if eevee_chat::started_by_agent() => Err(format!(
+                "a request's agent started this ({} is set), and only you confirm this action, on \
+                 Rotom's page; nothing was done",
+                eevee_chat::AGENT_VAR
+            )),
+            Some(fingerprint) => Ok(Mode::Expect(fingerprint)),
+            None => Ok(Mode::Print),
         }
     }
 }

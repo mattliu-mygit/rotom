@@ -173,7 +173,10 @@ fn main() -> ExitCode {
         }
         Command::SignIn => signin::sign_in(),
         Command::DevinSignIn => cua_steps::sign_in(),
-        Command::Send { item, confirm } => match send::send(&item, &confirm.mode()) {
+        Command::Send { item, confirm } => match (confirm.mode())
+            .map_err(send::Error::Refused)
+            .and_then(|mode| send::send(&item, &mode))
+        {
             Ok(()) => Ok(()),
             Err(send::Error::Refused(reason)) => Err(reason),
             Err(send::Error::Changed) => {
@@ -201,14 +204,18 @@ fn main() -> ExitCode {
             guide,
             answers,
             confirm,
-        } => match request::answer(
-            &request,
-            &approval,
-            option.as_deref(),
-            answers,
-            guide.as_deref(),
-            &confirm.mode(),
-        ) {
+        } => match (confirm.mode())
+            .map_err(request::AnswerError::Refused)
+            .and_then(|mode| {
+                request::answer(
+                    &request,
+                    &approval,
+                    option.as_deref(),
+                    answers,
+                    guide.as_deref(),
+                    &mode,
+                )
+            }) {
             Ok(()) => Ok(()),
             Err(request::AnswerError::Refused(reason)) => Err(reason),
             Err(request::AnswerError::Changed) => {

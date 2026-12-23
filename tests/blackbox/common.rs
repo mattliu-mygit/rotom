@@ -37,6 +37,9 @@ pub struct Rotom {
 /// A port nothing listens on, so a call that reaches it fails at once.
 const NOWHERE: &str = "http://127.0.0.1:9";
 
+/// The variable eevee-chat sets in a chat's agent's environment, which its commands inherit.
+const AGENT_VAR: &str = "EEVEE_CHAT_AGENT";
+
 impl Rotom {
     pub fn new() -> Rotom {
         let folder = tempfile::tempdir().unwrap();
@@ -80,6 +83,8 @@ impl Rotom {
             .env("XDG_STATE_HOME", &self.root)
             .env("HOME", self.root.join("home"))
             .env_remove("PROMPTING_TIME_PROGRESS")
+            // Set when an agent in an eevee chat runs these tests; `as_agent` sets it.
+            .env_remove(AGENT_VAR)
             .env("ROTOM_TEST_SECRETS", self.root.join("secrets.json"))
             .env("ROTOM_TEST_SLACK_URL", &self.slack_url)
             .env("ROTOM_TEST_DEVIN_URL", &self.devin_url)
@@ -245,6 +250,18 @@ impl Rotom {
 
     pub fn run(&self, args: &[&str]) -> Output {
         self.command(args).output().unwrap()
+    }
+
+    /// Runs `args` as a request's agent would from its shell, with eevee-chat's variable marking
+    /// the agent set, and returns its exit code and stderr.
+    pub fn as_agent(&self, args: &[&str]) -> (Option<i32>, String) {
+        let out = (self
+            .command(args)
+            .env(AGENT_VAR, "0123456789abcdef0123456789abcdef"))
+        .output()
+        .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.code(), stderr)
     }
 
     /// Runs `args` and returns stdout, failing the test unless it exits 0.
