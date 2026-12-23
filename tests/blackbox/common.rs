@@ -9,12 +9,13 @@
 //! `<root>/bin` also holds stand-ins for `open`, `cua-driver`, and `gh`, so no test launches an app,
 //! drives Chrome, or searches GitHub: `open` records its arguments in `<root>/opened`; `cua-driver`
 //! records each command in `<root>/fake-cua/calls` and answers tool calls with canned JSON
-//! (`Rotom::cua_answer`), its daemon "running" while `<root>/fake-cua/running` exists, which the
-//! stand-in `open` makes when it launches the app (`running-<socket name>` for a daemon on another
-//! socket, such as the one for requests); `gh` records its arguments in
-//! `<root>/fake-gh/calls` and answers a search for a session with `<root>/fake-gh/<session>.json`,
-//! else `[]`. A debug build of Rotom takes its CuaDriver.app path from `ROTOM_TEST_CUA_APP`, here a
-//! path that doesn't exist, and its wait between looks at Chrome from `ROTOM_TEST_CUA_TICK_MS`.
+//! (`Rotom::cua_answer`), as does `cua-driver mcp` (tests/fixtures/cua-mcp), its daemon "running"
+//! while `<root>/fake-cua/running` exists, which the stand-in `open` makes when it launches the
+//! app (`running-<socket name>` for a daemon on another socket, such as the one for requests);
+//! `gh` records its arguments in `<root>/fake-gh/calls` and answers a search for a session with
+//! `<root>/fake-gh/<session>.json`, else `[]`. A debug build of Rotom takes its CuaDriver.app path
+//! from `ROTOM_TEST_CUA_APP`, here a path that doesn't exist, and its wait between looks at Chrome
+//! from `ROTOM_TEST_CUA_TICK_MS`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -148,7 +149,7 @@ impl Rotom {
         fs::write(self.root.join("fake-cua/running-cua-request.sock"), "").unwrap();
     }
 
-    /// The command lines of the sessions the stand-in `name` (`claude` or `devin`) ran, oldest
+    /// The command lines of the sessions the stand-in `name` (`claude`, `devin`, or `codex`) ran, oldest
     /// first.
     pub fn sessions(&self, name: &str) -> Vec<Vec<String>> {
         let folder = self.root.join(format!("fake-{name}/sessions"));
@@ -170,7 +171,7 @@ impl Rotom {
         found.into_iter().map(|(_, argv)| argv).collect()
     }
 
-    /// The process ids of the sessions the stand-in `name` (`claude` or `devin`) ran whose
+    /// The process ids of the sessions the stand-in `name` (`claude`, `devin`, or `codex`) ran whose
     /// process still runs.
     pub fn sessions_running(&self, name: &str) -> Vec<u32> {
         let folder = self.root.join(format!("fake-{name}/pids"));
@@ -359,15 +360,17 @@ const VERSIONS: [(&str, &str); 3] = [
 
 /// Writes the agent CLIs' stand-ins into `<root>/bin`. `claude` records each run in
 /// `<root>/fake-claude/runs/<n>/` and prints the answer file for its kind, a judge's when its
-/// prompt holds `<pings>`, else a draft's; with none it fails. `devin` and `codex` always fail.
+/// prompt holds `<pings>`, else a draft's; with none it fails. `devin` and `codex` run only
+/// sessions.
 fn fake_agents(root: &Path) {
     let bin = root.join("bin");
     let fake = root.join("fake-claude");
     fs::create_dir_all(fake.join("runs")).unwrap();
     for (name, version) in VERSIONS {
-        // A session (Claude's `--permission-prompt-tool stdio`, Devin's `acp`) records its
-        // command line in `<root>/fake-<name>/sessions/<n>.argv` and its process id in
-        // `<root>/fake-<name>/pids/<n>`, and becomes the stand-in in tests/fixtures/agents.
+        // A session (Claude's `--permission-prompt-tool stdio`, Devin's `acp`, Codex's
+        // `app-server`) records its command line in `<root>/fake-<name>/sessions/<n>.argv` and
+        // its process id in `<root>/fake-<name>/pids/<n>`, and becomes the stand-in in
+        // tests/fixtures/agents.
         let session = |fixture: &str, marker: &str| {
             format!(
                 "for arg in \"$@\"; do if [ \"$arg\" = {marker} ]; then\n\
@@ -401,7 +404,10 @@ fn fake_agents(root: &Path) {
                 "{}echo 'fake devin: only sessions are used in these tests' >&2\nexit 1",
                 session("acp-agent", "acp")
             ),
-            _ => format!("echo 'fake {name}: not used in these tests' >&2\nexit 1"),
+            _ => format!(
+                "{}echo 'fake {name}: only sessions are used in these tests' >&2\nexit 1",
+                session("codex-app-server", "app-server")
+            ),
         };
         let script = bin.join(name);
         fs::create_dir_all(&bin).unwrap();
@@ -510,6 +516,7 @@ fn fake_tools(root: &Path) {
                  status) if [ -f \"$running\" ]; then echo 'Cua Driver daemon is running'; exit 0; fi; echo 'Cua Driver daemon is not running'; exit 1;;\n\
                  stop) if [ -f \"$running\" ]; then rm \"$running\"; exit 0; fi; echo 'Cua Driver daemon is not running'; exit 1;;\n\
                  call) ;;\n\
+                 mcp) exec /usr/bin/python3 '{fixtures}/cua-mcp' \"$fake\";;\n\
                  *) echo \"fake cua-driver: no $1\" >&2; exit 2;;\n\
                  esac\n\
                  [ -f \"$running\" ] || {{ echo 'Cua Driver daemon is not running' >&2; exit 1; }}\n\
@@ -525,7 +532,8 @@ fn fake_tools(root: &Path) {
                  if [ -f \"$fake/answers/$key.$n.json\" ]; then cat \"$fake/answers/$key.$n.json\"; exit 0; fi\n\
                  if [ -f \"$fake/answers/$key.json\" ]; then cat \"$fake/answers/$key.json\"; exit 0; fi\n\
                  echo \"fake cua-driver has no answer for $key\" >&2; exit 1",
-                cua.display()
+                cua.display(),
+                fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"),
             ),
         ),
         (

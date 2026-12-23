@@ -8,7 +8,7 @@
 //!   config.spec, as a chat's session opens:
 //!     cua::Daemon::start(REQUEST)                         # Chrome and Slack, bounded, own socket
 //!     a temporary folder for the agent to work in
-//!     Claude Code or Devin (the chat's `ai`), level ask
+//!     Claude Code, Devin, or Codex (the chat's `ai`), level ask
 //!   config.tools: `cua-driver mcp --socket <state>/cua-request.sock`, whose tools run without
 //!     asking (Matt accepted that); everything else the CLI asks about waits in the chat for his
 //!     confirmed answer (`request-answer`)
@@ -22,8 +22,9 @@
 //! writes without asking lands in Rotom's state, where the chats and their answers are. With Claude
 //! Code it loads none of Matt's settings and no MCP server but Cua's (`--strict-mcp-config`). Devin
 //! can't run at level ask without Matt's own settings (eevee refuses it), so a Devin request also
-//! loads his Devin config, and with it any MCP servers he set up there. Codex is refused:
-//! eevee-chat could give Codex Cua's tools, but no one has checked Cua with Codex yet.
+//! loads his Devin config, and with it any MCP servers he set up there. Codex, like Claude Code,
+//! loads none of Matt's settings: it runs in a home of its own holding only his Codex login, with
+//! Cua's as its one MCP server, approved in its thread's config so its tools run without asking.
 //!
 //! When `rotom run` starts, the host ends a turn a killed Rotom left running, with a note, and
 //! runs a message that was waiting. Before that, the old request folders are converted once
@@ -36,8 +37,8 @@ use std::time::Duration;
 
 use eevee::events::EndReason;
 use eevee::spec::{
-    Additions, Agent, ClaudeOptions, DevinOptions, Level, Login, Placement, Profile, RunSpec,
-    Settings,
+    Additions, Agent, ClaudeOptions, CodexOptions, DevinOptions, Level, Login, Placement, Profile,
+    RunSpec, Settings,
 };
 use eevee_chat::format::{Item, Status};
 use eevee_chat::store::{FileStore, Store};
@@ -57,11 +58,6 @@ const TICK: Duration = Duration::from_millis(200);
 const LIMIT: Duration = Duration::from_secs(90 * 60);
 /// The tool server's name, which names its tools to the agent: `mcp__cua__click`.
 const SERVER: &str = "cua";
-
-/// Why Codex can't take a request.
-pub const NO_CODEX: &str = "Codex CLI can't take requests yet: Rotom gives the agent Cua's tools, \
-                            which no one has tried with Codex. Choose Claude Code or Devin as the \
-                            AI in Rotom's settings.";
 
 const INSTRUCTIONS: &str = "\
 You are Rotom, Matt's assistant on his Mac. Matt typed the request in his next message himself; \
@@ -130,7 +126,8 @@ fn config(state: &Path, store: &FileStore, held: &Held) -> ChatConfig {
         let ai = match settings["ai"].as_str() {
             Some("Claude Code") => Ai::Claude,
             Some("Devin") => Ai::Devin,
-            _ => return Err(NO_CODEX.into()),
+            Some("Codex CLI") => Ai::Codex,
+            other => return Err(format!("a request's AI {other:?} isn't one Rotom knows")),
         };
         let workdir = equip(&state_folder, &held, chat)?;
         let transcripts = store.folder(chat).join("transcript");
@@ -282,7 +279,19 @@ pub fn spec(ai: Ai, workdir: PathBuf, transcripts: PathBuf) -> Result<RunSpec> {
             true,
             false,
         ),
-        Ai::Codex => return Err(NO_CODEX.into()),
+        // At level ask Codex asks before each command and each edit (`untrusted`), in its
+        // workspace-write sandbox. Its home, which holds its sessions, goes when the session
+        // stops, so it can't keep one (eevee refuses it); a guidance message steers its running
+        // turn instead of starting another.
+        Ai::Codex => (
+            Agent::Codex {
+                model: None,
+                options: CodexOptions::default(),
+            },
+            Settings::None,
+            false,
+            false,
+        ),
     };
     let spec = RunSpec {
         agent,
@@ -337,8 +346,8 @@ mod tests {
     }
 
     #[test]
-    fn claude_and_devin_get_cua_as_their_one_mcp_server_at_level_ask() {
-        for ai in [Ai::Claude, Ai::Devin] {
+    fn each_ai_gets_cua_as_its_one_mcp_server_at_level_ask() {
+        for ai in [Ai::Claude, Ai::Devin, Ai::Codex] {
             let spec = checked(ai).unwrap_or_else(|error| panic!("{}: {error}", ai.name()));
             assert_eq!(spec.additions.mcp_servers.len(), 1);
             let McpServer { name, command, env } = &spec.additions.mcp_servers[0];
@@ -363,11 +372,11 @@ mod tests {
             panic!("not Devin");
         };
         assert_eq!(options.allow, vec!["mcp__cua__*"]);
-    }
-
-    #[test]
-    fn codex_is_refused() {
-        let error = checked(Ai::Codex).unwrap_err();
-        assert!(error.contains("Codex CLI can't take requests"), "{error}");
+        let spec = checked(Ai::Codex).unwrap();
+        let Agent::Codex { options, .. } = &spec.agent else {
+            panic!("not Codex");
+        };
+        assert_eq!(options.approved_mcp_servers, vec![SERVER]);
+        assert_eq!(spec.profile.settings, Settings::None);
     }
 }

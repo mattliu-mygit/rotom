@@ -1,8 +1,8 @@
 //! Requests: `request` hands Matt's words to the running Rotom as a new chat in eevee-chat's store,
-//! whose host starts Rotom's Cua daemon for requests and a Claude or Devin session with that daemon
-//! as its one MCP server; approvals wait for `request-answer`, a confirm action; the daemon stops
-//! when the request ends, on `request-stop`, and on SIGTERM. The agents are the stand-ins in
-//! tests/fixtures/agents, and Cua the stand-in `cua-driver`.
+//! whose host starts Rotom's Cua daemon for requests and a Claude, Devin, or Codex session with
+//! that daemon as its one MCP server; approvals wait for `request-answer`, a confirm action; the
+//! daemon stops when the request ends, on `request-stop`, and on SIGTERM. The agents are the
+//! stand-ins in tests/fixtures/agents, and Cua the stand-in `cua-driver`.
 
 use std::fs;
 use std::time::Duration;
@@ -176,17 +176,64 @@ fn a_request_runs_claude_with_cua_on_rotoms_request_socket_and_stops_cua_when_it
 }
 
 #[test]
-fn codex_is_refused_with_why() {
+fn a_codex_request_calls_cuas_tools_without_asking_and_asks_before_a_command() {
     let (rotom, _run) = running("Codex CLI");
-    let out = rotom.run(&["request", "Say hello"]);
-    assert!(!out.status.success());
-    let error = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        error.contains("Codex CLI can't take requests") && error.contains("Claude Code or Devin"),
-        "{error}"
+    rotom.cua_answer("get_guide", json!({"guide": "Cua"}));
+    rotom.ok(&["request", r#"mcp cua get_guide {}"#]);
+    wait_state(&rotom, "done");
+    // The stand-in asks before an unapproved server's tool call, as Codex 0.162.1 does at ask,
+    // which would fail the turn; Cua's is approved, so the call ran without asking.
+    assert_eq!(
+        answer(&rotom),
+        r#"The tool said: {"guide":"Cua"} (tools: get_guide, list_windows)"#
     );
-    assert!(rotom.cua_calls().is_empty());
-    assert_eq!(view(&rotom)["request"], Value::Null);
+    assert!(!kinds(&rotom).contains(&"approval".to_owned()));
+    assert!(rotom.cua_calls().contains(&"mcp-call get_guide".to_owned()));
+    let request = view(&rotom)["request"]["id"].as_str().unwrap().to_owned();
+    // thread/start names exactly one MCP server: Cua, on Rotom's socket for requests, approved.
+    let transcripts = rotom.state.join("chats").join(&request).join("transcript");
+    let stream = fs::read_dir(&transcripts)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path().join("stream.jsonl"))
+        .find(|path| path.exists())
+        .unwrap();
+    let start = fs::read_to_string(stream)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["method"] == "thread/start")
+        .unwrap();
+    assert_eq!(start["params"]["approvalPolicy"], "untrusted");
+    let socket = rotom.state.join("cua-request.sock").display().to_string();
+    assert_eq!(
+        start["params"]["config"],
+        json!({"mcp_servers.cua": {
+            "command": rotom.root.join("bin/cua-driver").display().to_string(),
+            "args": ["mcp", "--socket", socket],
+            "env": {"EEVEE_CHAT_ID": request},
+            "default_tools_approval_mode": "approve",
+        }})
+    );
+    wait_daemon_stopped(&rotom);
+
+    // A command still waits for Matt's confirmed answer.
+    rotom.ok(&["request", "approve the build"]);
+    let (request, approval) = wait_approval(&rotom);
+    let id = approval["id"].as_str().unwrap().to_owned();
+    let printed = rotom.ok(&["request-answer", &request, &id, "decline", "--print"]);
+    rotom.ok(&[
+        "request-answer",
+        &request,
+        &id,
+        "decline",
+        "--expect",
+        &fingerprint(&printed),
+    ]);
+    wait_state(&rotom, "done");
+    assert_eq!(answer(&rotom), "Chose decline.");
+    assert_eq!(rotom.sessions("codex").len(), 2);
+    wait_daemon_stopped(&rotom);
 }
 
 #[test]

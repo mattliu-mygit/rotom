@@ -1,6 +1,6 @@
 //! Requests: what Matt asks an agent to do in his words, from the box on Rotom's page. The agent
-//! (Claude Code or Devin, from the `ai` setting) drives Chrome and Slack desktop through Rotom's
-//! Cua daemon for requests (`cua::REQUEST`). Each request is one chat in eevee-chat's store
+//! (Claude Code, Devin, or Codex, from the `ai` setting) drives Chrome and Slack desktop through
+//! Rotom's Cua daemon for requests (`cua::REQUEST`). Each request is one chat in eevee-chat's store
 //! (`<state>/chats/`), which eevee-chat's host runs inside `rotom run` (`chat.rs`), so the session
 //! outlives the action that started it and still ends with Rotom. The actions are thin calls into
 //! eevee-chat:
@@ -35,9 +35,8 @@ use jiff::Timestamp;
 use prompting_time_plugin::confirm::{self, Mode, Outcome, Refusal};
 use prompting_time_plugin::{progress, run_lock};
 
-use crate::chat::NO_CODEX;
 use crate::page_types::{RequestResponse, RequestState, RequestView};
-use crate::settings::{self, Ai};
+use crate::settings;
 use crate::{Result, cua, state};
 
 /// How long `request` waits for `rotom run` to take it, and `request-stop` for it to stop.
@@ -150,9 +149,6 @@ pub fn start(text: &str) -> Result<()> {
         return Err("the request is empty; say what the agent should do".into());
     }
     let settings = settings::load(&state)?;
-    if settings.ai == Ai::Codex {
-        return Err(NO_CODEX.into());
-    }
     let Some(pid) = run_lock::holder(&state, state::NAME) else {
         return Err(
             "Rotom isn't running, so nothing can run the request; start it in Prompting Time"

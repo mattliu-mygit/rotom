@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""A stand-in for `cua-driver mcp`, Cua's MCP server, run by the stand-in `cua-driver` as
+`python3 cua-mcp FAKE` with FAKE its folder (`<root>/fake-cua`). It speaks MCP over stdio, one
+JSON-RPC message per line: `initialize`, `tools/list` (get_guide and list_windows), and
+`tools/call`, which appends `mcp-call TOOL` to FAKE/calls and answers with the text of
+FAKE/answers/TOOL.json."""
+
+import json
+import os
+import sys
+
+FAKE = sys.argv[1]
+TOOLS = ["get_guide", "list_windows"]
+
+
+def reply(message, result):
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
+    sys.stdout.flush()
+
+
+for line in sys.stdin:
+    message = json.loads(line)
+    method = message.get("method")
+    if "id" not in message:
+        continue
+    if method == "initialize":
+        reply(message, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+                        "serverInfo": {"name": "cua-driver", "version": "0"}})
+    elif method == "tools/list":
+        reply(message, {"tools": [{"name": name, "inputSchema": {"type": "object"}}
+                                  for name in TOOLS]})
+    elif method == "tools/call":
+        tool = message["params"]["name"]
+        with open(os.path.join(FAKE, "calls"), "a") as calls:
+            calls.write("mcp-call %s\n" % tool)
+        with open(os.path.join(FAKE, "answers", tool + ".json")) as answer:
+            text = answer.read()
+        reply(message, {"content": [{"type": "text", "text": text}]})

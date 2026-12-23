@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""A stand-in for `codex app-server`, cut down from eevee's tests/fixtures/codex-app-server
+(rust-eevee d41e18c) to what Rotom's request tests need. It speaks what the app-server does on
+stdio, one JSON-RPC object per line without a `jsonrpc` field: `initialize`, the `initialized`
+notification, `thread/start` (thread-1, thread-2, ...) and `thread/resume`, `turn/start`
+(turn-1, ...), `turn/steer` and `turn/interrupt` while a turn holds, and the client's answers to
+its own requests. What a turn does depends on its text:
+
+- "mcp SERVER TOOL INPUT": starts the MCP server SERVER of its thread's config
+  (`mcp_servers.SERVER` of `thread/start`'s or `thread/resume`'s `config`: its command and args,
+  its env on top of this process's), initializes it, lists its tools, and calls TOOL with the
+  JSON INPUT, without asking, as an mcpToolCall item. The message says "The tool said: TEXT"
+  with the result's text. As Codex 0.162.1 does, a thread whose approvalPolicy is "untrusted"
+  first asks with mcpServer/elicitation/request (elicit-N), unless the server's table has
+  default_tools_approval_mode "approve", and then holds the turn as "slow" does.
+- "approve": a command (cmd-approve) and its approval request (approval-N, N the turn's number);
+  the item completes, or is declined, as answered, and a message names the decision.
+- "slow": a message delta, then holds the turn: a steer adds to it and completes it; an
+  interrupt ends it interrupted.
+- anything else: the message "Hello." and the turn's end.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+THREAD = None
+TURN = None
+TURNS = 0
+THREADS = 0
+# Each thread's MCP servers, by name, and approval policy, from `thread/start` or `thread/resume`.
+SERVERS = {}
+POLICIES = {}
+
+
+def emit(value):
+    sys.stdout.write(json.dumps(value) + "\n")
+    sys.stdout.flush()
+
+
+def read():
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    return json.loads(line)
+
+
+def wait():
+    """The next message with an id: a request of the client's or an answer to one of ours."""
+    while True:
+        message = read()
+        if "id" in message:
+            return message
+
+
+def answer(message, result):
+    emit({"id": message["id"], "result": result})
+
+
+def notify(method, params):
+    emit({"method": method, "params": params})
+
+
+def item(phase, value):
+    notify("item/" + phase, {"threadId": THREAD, "turnId": TURN, "startedAtMs": 1000,
+                             "item": value})
+
+
+def delta(item_id, text):
+    notify("item/agentMessage/delta", {"threadId": THREAD, "turnId": TURN, "itemId": item_id,
+                                       "delta": text})
+
+
+def message(item_id, text):
+    item("completed", {"type": "agentMessage", "id": item_id, "text": text})
+
+
+def completed(status="completed"):
+    notify("turn/completed", {"threadId": THREAD, "turn": {
+        "id": TURN, "items": [], "status": status, "error": None}})
+
+
+def request(rid, method, params):
+    params = dict(params, threadId=THREAD, turnId=TURN)
+    emit({"id": rid, "method": method, "params": params})
+
+
+def hold():
+    """Holds the turn until it is steered (then completes) or interrupted."""
+    while True:
+        got = wait()
+        method = got.get("method")
+        if method == "turn/steer":
+            answer(got, {"turnId": TURN})
+            words = got["params"]["input"][0]["text"]
+            message("msg-steered", "steered: " + words)
+            completed()
+            return
+        if method == "turn/interrupt":
+            answer(got, {})
+            completed("interrupted")
+            return
+
+
+def thread_servers(thread, params):
+    SERVERS[thread] = {key[len("mcp_servers."):]: value
+                       for key, value in (params.get("config") or {}).items()
+                       if key.startswith("mcp_servers.")}
+    POLICIES[thread] = params.get("approvalPolicy")
+
+
+def call_mcp(words):
+    _, server, tool, given = words.split(" ", 3)
+    arguments = json.loads(given)
+    config = SERVERS.get(THREAD, {})[server]
+    if (POLICIES.get(THREAD) == "untrusted"
+            and config.get("default_tools_approval_mode") != "approve"):
+        # Codex 0.162.1's request, as recorded.
+        request("elicit-%d" % TURNS, "mcpServer/elicitation/request", {
+            "serverName": server, "mode": "form",
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"],
+                      "tool_params": arguments},
+            "message": "Allow the %s MCP server to run tool \"%s\"?" % (server, tool),
+            "requestedSchema": {"type": "object", "properties": {}}})
+        hold()
+        return
+    env = dict(os.environ)
+    env.update(config.get("env", {}))
+    child = subprocess.Popen([config["command"]] + config.get("args", []), env=env,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def send(value):
+        child.stdin.write(json.dumps(dict(value, jsonrpc="2.0")) + "\n")
+        child.stdin.flush()
+
+    def ask(rid, method, params):
+        send({"id": rid, "method": method, "params": params})
+        while True:
+            reply = json.loads(child.stdout.readline())
+            if reply.get("id") == rid:
+                return reply
+
+    ask(0, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                          "clientInfo": {"name": "codex-app-server", "version": "1"}})
+    send({"method": "notifications/initialized"})
+    listed = [t["name"] for t in ask(1, "tools/list", {})["result"]["tools"]]
+    call = {"type": "mcpToolCall", "id": "mcp-1", "server": server, "tool": tool,
+            "arguments": arguments, "status": "inProgress"}
+    item("started", call)
+    called = ask(2, "tools/call", {"name": tool, "arguments": arguments})
+    child.stdin.close()
+    child.wait()
+    said = called["result"]["content"][0]["text"]
+    item("completed", dict(call, status="completed", result=called.get("result")))
+    message("msg-mcp", "The tool said: %s (tools: %s)" % (said, ", ".join(listed)))
+    completed()
+
+
+def approve():
+    command = {"type": "commandExecution", "id": "cmd-approve", "command": "touch notes.txt",
+               "cwd": os.getcwd(), "status": "inProgress", "commandActions": []}
+    item("started", command)
+    request("approval-%d" % TURNS, "item/commandExecution/requestApproval", {
+        "itemId": "cmd-approve", "startedAtMs": 1001, "command": "touch notes.txt",
+        "cwd": os.getcwd(), "reason": "Run it."})
+    reply = wait()
+    said = reply["result"]["decision"] if "result" in reply else "errored"
+    status = "completed" if said == "accept" else "declined"
+    item("completed", dict(command, status=status, exitCode=0 if status == "completed" else None))
+    message("msg-answer", "Chose %s." % said)
+    completed()
+
+
+def turn(start):
+    global TURN, TURNS, THREAD
+    TURNS += 1
+    TURN = "turn-%d" % TURNS
+    THREAD = start["params"].get("threadId", THREAD)
+    words = start["params"]["input"][0]["text"]
+    notify("turn/started", {"threadId": THREAD, "turn": {"id": TURN, "items": [],
+                                                         "status": "inProgress"}})
+    answer(start, {"turn": {"id": TURN, "items": [], "status": "inProgress"}})
+    # A new thread's first prompt opens with the system prompt; the request's words end it.
+    words = words.rsplit("\n", 1)[-1]
+    if words.startswith("mcp "):
+        call_mcp(words)
+    elif "approve" in words:
+        approve()
+    elif "slow" in words:
+        delta("msg-slow", "Work")
+        hold()
+    else:
+        message("msg-1", "Hello.")
+        completed()
+
+
+def main():
+    global THREAD, THREADS
+    while True:
+        got = read()
+        method = got.get("method")
+        if "id" not in got or method is None:
+            continue
+        if method == "initialize":
+            answer(got, {"userAgent": "codex-cli/0.162.1", "platformFamily": "unix",
+                         "platformOs": "macos", "codexHome": "/invented/codex-home"})
+        elif method in ("thread/start", "thread/resume"):
+            if method == "thread/start":
+                THREADS += 1
+                THREAD = "thread-%d" % THREADS
+            else:
+                THREAD = got["params"]["threadId"]
+            thread_servers(THREAD, got["params"])
+            answer(got, {"thread": {"id": THREAD, "sessionId": "session-" + THREAD,
+                                    "status": {"type": "idle"}, "turns": []},
+                         "model": "stand-in-model", "cwd": os.getcwd()})
+        elif method == "turn/start":
+            turn(got)
+        elif method == "turn/interrupt":
+            answer(got, {})
+        else:
+            emit({"id": got["id"], "error": {"code": -32601,
+                                             "message": "unknown method " + method}})
+
+
+main()
