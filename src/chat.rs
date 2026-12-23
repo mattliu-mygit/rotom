@@ -24,7 +24,8 @@
 //! eevee-chat could give Codex Cua's tools, but no one has checked Cua with Codex yet.
 //!
 //! When `rotom run` starts, the host ends a turn a killed Rotom left running, with a note, and
-//! runs a message that was waiting.
+//! runs a message that was waiting. Before that, the old request folders are converted once
+//! (`convert.rs`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -46,7 +47,7 @@ use tempfile::TempDir;
 
 use crate::cua::{self, Daemon, StartError};
 use crate::settings::Ai;
-use crate::{Result, log, signals, state};
+use crate::{Result, convert, log, signals, state};
 
 /// How often the thread looks whether the request with the daemon has ended.
 const TICK: Duration = Duration::from_millis(200);
@@ -85,9 +86,12 @@ struct Equipment {
 
 type Held = Arc<Mutex<Option<Equipment>>>;
 
-/// The thread's body: runs the requests' chats until Rotom is stopping, and stops the daemon
-/// before it returns.
+/// The thread's body: converts old requests, then runs the requests' chats until Rotom is
+/// stopping, and stops the daemon before it returns.
 pub fn serve(state: PathBuf) {
+    if let Err(error) = convert::convert(&state) {
+        eprintln!("{} {error}", Timestamp::now());
+    }
     let store = match FileStore::new(&state) {
         Ok(store) => store,
         Err(error) => {

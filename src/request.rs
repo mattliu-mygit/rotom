@@ -133,7 +133,7 @@ pub fn summary(chat: &ChatId, stored: &Stored) -> RequestView {
 }
 
 /// The line naming the request in each confirmation of an answer to its agent.
-fn context(text: &str) -> String {
+pub fn context(text: &str) -> String {
     let line: String = short(text)
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

@@ -571,3 +571,116 @@ fn a_request_left_running_by_a_killed_rotom_shows_as_stopped() {
     rotom.ok(&["request", "Say hello"]);
     wait_state(&rotom, "done");
 }
+
+#[test]
+fn old_requests_convert_to_chats_once_with_a_copy_kept() {
+    let rotom = Rotom::new();
+    let requests = rotom.state.join("requests");
+    let old = |id: &str, request: Value, events: &[Value]| {
+        let folder = requests.join(id);
+        fs::create_dir_all(folder.join("transcript/1")).unwrap();
+        fs::write(folder.join("request.json"), request.to_string()).unwrap();
+        let lines: String = events.iter().map(|event| format!("{event}\n")).collect();
+        fs::write(folder.join("events.jsonl"), lines).unwrap();
+        fs::write(folder.join("transcript/1/stream.jsonl"), "{}\n").unwrap();
+    };
+    let approval = "a".repeat(32);
+    old(
+        "request-20261219-101500-000001-1a2b3c",
+        json!({"id": "request-20261219-101500-000001-1a2b3c", "text": "Open the PR", "ai": "Claude Code",
+               "state": "done", "created_at": "2026-12-19T10:15:00Z", "updated_at": "2026-12-19T10:16:00Z",
+               "ended_at": "2026-12-19T10:16:00Z", "error": null, "answer": "PR 7."}),
+        &[
+            json!({"type": "asked", "at": "2026-12-19T10:15:00Z", "text": "Open the PR"}),
+            json!({"type": "note", "at": "2026-12-19T10:15:01Z", "text": "Started Claude Code"}),
+            json!({"type": "step", "at": "2026-12-19T10:15:02Z", "id": "s1", "title": "mcp__cua__click", "status": "completed", "detail": null}),
+            json!({"type": "approval", "at": "2026-12-19T10:15:03Z", "id": approval, "title": "gh pr view 7", "detail": null}),
+            json!({"type": "answered", "at": "2026-12-19T10:15:04Z", "id": approval, "answer": "Allow", "guidance": null}),
+            json!({"type": "message", "at": "2026-12-19T10:15:05Z", "id": "m1", "text": "PR 7."}),
+            json!({"type": "ended", "at": "2026-12-19T10:16:00Z", "state": "done", "error": null}),
+        ],
+    );
+    old(
+        "request-20261219-111500-000001-4d5e6f",
+        json!({"id": "request-20261219-111500-000001-4d5e6f", "text": "slow", "ai": "Devin",
+               "state": "running", "created_at": "2026-12-19T11:15:00Z", "updated_at": "2026-12-19T11:15:00Z",
+               "ended_at": null, "error": null, "answer": null}),
+        &[json!({"type": "asked", "at": "2026-12-19T11:15:00Z", "text": "slow"})],
+    );
+    // A confirm action's saved request stays; the old format's leftovers go.
+    fs::write(requests.join("send-t1.json"), "{}").unwrap();
+    fs::create_dir_all(rotom.state.join("approvals/request-x")).unwrap();
+    fs::write(rotom.state.join("request-current"), "request-x\n").unwrap();
+
+    let _run = rotom.start();
+    wait_for("the old requests to convert", || {
+        view(&rotom)["requests"].as_array().unwrap().len() == 2
+    });
+    let shown = view(&rotom);
+    let listed: Vec<(&str, &str, &str)> = shown["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|request| {
+            let field = |key: &str| request[key].as_str().unwrap();
+            (field("text"), field("ai"), field("state"))
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("slow", "Devin", "stopped"),
+            ("Open the PR", "Claude Code", "done")
+        ]
+    );
+    assert_eq!(shown["requests"][1]["created_at"], "2026-12-19T10:15:00Z");
+    assert_eq!(shown["running"], Value::Null);
+
+    let first = shown["requests"][1]["id"].as_str().unwrap();
+    let read: Value = serde_json::from_str(&rotom.ok(&["request-view", "--id", first])).unwrap();
+    let items = read["chat"]["items"].as_array().unwrap();
+    let kinds: Vec<&str> = items
+        .iter()
+        .map(|item| item["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["user", "note", "approval", "assistant", "ended", "note"]
+    );
+    assert_eq!(items[2]["id"], approval);
+    assert_eq!(items[2]["status"], "answered");
+    assert_eq!(items[2]["answer"], "Allow");
+    assert_eq!(items[4]["reason"], "completed");
+    let note = items[5]["text"].as_str().unwrap();
+    assert!(
+        note.starts_with("Converted from Rotom's earlier format"),
+        "{note}"
+    );
+
+    // The originals are copied whole and then removed; nothing converts twice.
+    let backup = fs::read_dir(&rotom.state)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("requests.bak-")
+        })
+        .expect("a copy of the old requests");
+    assert!(note.contains(&format!(
+        "{}/request-20261219-101500-000001-1a2b3c/",
+        backup.file_name().unwrap().to_string_lossy()
+    )));
+    for id in [
+        "request-20261219-101500-000001-1a2b3c",
+        "request-20261219-111500-000001-4d5e6f",
+    ] {
+        assert!(backup.join(id).join("transcript/1/stream.jsonl").exists());
+        assert!(!requests.join(id).exists());
+    }
+    assert!(requests.join("send-t1.json").exists());
+    assert!(!rotom.state.join("approvals").exists());
+    assert!(!rotom.state.join("request-current").exists());
+}
