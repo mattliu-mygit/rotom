@@ -17,18 +17,25 @@
 //!   Time's confirmation of eevee-chat's text for the answer.
 //! - `request-view [--id <id>]` prints a request (by default the newest) as its chat, in
 //!   eevee-chat's format, and the requests before it, for the page.
+//! - `request-list [--limit <n>] [--before <cursor>] [--query <text>]` prints a page of the
+//!   requests, newest activity first, as eevee-chat lists chats, for the page's history.
+//! - `request-choices [--refresh] <ai>` lists an AI's models and efforts, and `request-choose
+//!   <choice>` chooses the AI, model, effort, and context size the next request starts with.
 //!
-//! A request's ID is its chat's. `request-chats` lists them, oldest first, since eevee-chat's store
-//! lists only the chats that run.
+//! A request's ID is its chat's. `request-chats` lists them, oldest first, which tells the newest,
+//! the only one that can run.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use eevee::events::EndReason;
-use eevee_chat::format::{Item, Status};
+use eevee_chat::choice::{self, Choice};
+use eevee_chat::choices::{Ai, Choices};
+use eevee_chat::format::{ChatList, Item, Status};
 use eevee_chat::store::{FileStore, Reply, Store, Stored};
 use eevee_chat::{ChatId, actions};
 use jiff::Timestamp;
@@ -44,6 +51,8 @@ const TAKE_WAIT: Duration = Duration::from_secs(10);
 const STOP_WAIT: Duration = Duration::from_secs(20);
 /// The most earlier requests `request-view` lists.
 const EARLIER: usize = 20;
+/// How many requests a page of `request-list` holds unless `--limit` says.
+pub const LIST_DEFAULT: u16 = 50;
 
 pub fn store(state: &Path) -> Result<FileStore> {
     FileStore::new(state).map_err(|error| error.to_string())
@@ -92,6 +101,168 @@ pub fn text(stored: &Stored) -> &str {
         .unwrap_or_default()
 }
 
+/// The AI a request made before Rotom chose models names in its chat's settings, as the `ai`
+/// setting does, such as `Claude Code`; such a request ran that AI at its CLI's default model.
+fn legacy(name: &str) -> Option<Ai> {
+    match name {
+        "Claude Code" => Some(Ai::Claude),
+        "Devin" => Some(Ai::Devin),
+        "Codex CLI" => Some(Ai::Codex),
+        _ => None,
+    }
+}
+
+/// The AI, model, effort, and context size a request's chat `settings` choose
+/// ([`eevee_chat::choice`]), reading an earlier request's AI name too ([`legacy`]).
+pub fn choice_of(settings: &serde_json::Value) -> Result<Choice> {
+    if let Some(ai) = settings["ai"].as_str().and_then(legacy) {
+        return Ok(Choice {
+            ai,
+            model: None,
+            effort: None,
+            context_budget: None,
+        });
+    }
+    Choice::of(settings)?
+        .ok_or_else(|| format!("the request's settings {settings} choose no AI Rotom knows"))
+}
+
+/// The AI's name as the settings and the page give it, such as `Claude Code`.
+pub fn ai_name(ai: Ai) -> &'static str {
+    match ai {
+        Ai::Claude => "Claude Code",
+        Ai::Devin => "Devin",
+        Ai::Codex => "Codex CLI",
+    }
+}
+
+/// What `<state>/request-choice.json` holds: the AI a new request runs, the last one chosen on the
+/// page, and the model, effort, and context size last chosen for each AI.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Chosen {
+    ai: Option<Ai>,
+    #[serde(default)]
+    models: BTreeMap<String, Picked>,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct Picked {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    context_budget: Option<u32>,
+}
+
+fn chosen_file(state: &Path) -> Result<Chosen> {
+    let path = state.join(state::REQUEST_CHOICE);
+    match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|error| format!("{} isn't Rotom's request choice: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Chosen::default()),
+        Err(error) => Err(format!("can't read {}: {error}", path.display())),
+    }
+}
+
+/// The choice a new request starts with: the last one chosen on the page, else the settings' AI
+/// at its CLI's default model.
+pub fn next_choice(state: &Path) -> Result<Choice> {
+    let chosen = chosen_file(state)?;
+    let ai = match chosen.ai {
+        Some(ai) => ai,
+        None => match settings::load(state)?.ai {
+            settings::Ai::Claude => Ai::Claude,
+            settings::Ai::Devin => Ai::Devin,
+            settings::Ai::Codex => Ai::Codex,
+        },
+    };
+    let picked = chosen.models.get(ai.name()).cloned().unwrap_or_default();
+    Ok(Choice {
+        ai,
+        model: picked.model,
+        effort: picked.effort,
+        context_budget: picked.context_budget,
+    })
+}
+
+/// Records `choice` as the one a new request starts with. A choice naming only an AI, as switching
+/// the AI does, keeps the model, effort, and context size last chosen for that AI.
+fn remember(state: &Path, choice: &Choice) -> Result<()> {
+    let mut chosen = chosen_file(state)?;
+    chosen.ai = Some(choice.ai);
+    if choice.model.is_some() || choice.effort.is_some() || choice.context_budget.is_some() {
+        chosen.models.insert(
+            choice.ai.name().into(),
+            Picked {
+                model: choice.model.clone(),
+                effort: choice.effort.clone(),
+                context_budget: choice.context_budget,
+            },
+        );
+    }
+    let path = state.join(state::REQUEST_CHOICE);
+    let text = serde_json::to_string_pretty(&chosen).expect("a choice is JSON");
+    eevee_os::fs::write_atomic(&path, format!("{text}\n").as_bytes(), 0o600)
+        .map_err(|error| format!("can't write {}: {error}", path.display()))
+}
+
+/// The folder of the AIs' model lists: `<state>/choices`.
+pub fn lists(state: &Path) -> PathBuf {
+    state.join(state::CHOICES)
+}
+
+/// Why a request can't start with `choice`, before eevee-chat's own refusal as its session opens:
+/// an effort on Devin, whose model names it, or a context size the AI doesn't take.
+fn unrunnable(choice: &Choice) -> Option<String> {
+    if choice.ai == Ai::Devin && choice.effort.is_some() {
+        return Some("Devin takes no effort of its own; its model names it".into());
+    }
+    (choice.context_budget).and_then(|tokens| choice::check_budget(choice.ai, tokens))
+}
+
+/// `request-list [--limit <n>] [--before <cursor>] [--query <text>]`: a page of the requests,
+/// newest activity first, each with its title (Matt's first line), times, AI, model, status, and
+/// message count, and the cursor of the next page; with `--query`, only those whose title holds
+/// it, ignoring case. Reads each request's head only.
+pub fn list_page(limit: usize, before: Option<&str>, query: Option<&str>) -> Result<ChatList> {
+    let state = state::dir()?;
+    actions::list(&store(&state)?, limit, before, query).map_err(|error| error.to_string())
+}
+
+/// `request-choices [--refresh] <ai>`: the models and efforts `ai` (`claude`, `codex`, or
+/// `devin`) offers, as eevee-chat lists them from its CLI and keeps them in [`lists`]; with
+/// `--refresh`, read from the CLI now, as the page asks once a list it got is stale.
+pub fn choices(ai: &str, refresh: bool) -> Result<Choices> {
+    let ai: Ai = ai
+        .parse()
+        .map_err(|error: eevee_chat::Error| error.to_string())?;
+    let state = state::dir()?;
+    actions::choices(&lists(&state), ai, refresh).map_err(|error| error.to_string())
+}
+
+/// `request-choose <choice>`, the choice as JSON such as `{"ai": "devin", "model":
+/// "claude-opus-5-5-medium-fast", "context_budget": 500000}`: the AI, model, effort, and context
+/// size (the tokens at which the agent compacts the conversation) the next request starts with.
+/// A running request keeps its own: each message is a new request. Refused for an effort on
+/// Devin, a size the AI doesn't take (`eevee_chat::choice::check_budget`), and a model or effort
+/// the AI's kept list doesn't offer. Returns the next request's choice.
+pub fn choose(choice: &str) -> Result<Choice> {
+    let choice: Choice = serde_json::from_str(choice).map_err(|error| {
+        format!("{choice} isn't a choice of AI, model, effort, and context size: {error}")
+    })?;
+    let state = state::dir()?;
+    if let Some(why) = unrunnable(&choice) {
+        return Err(format!("nothing chosen: {why}"));
+    }
+    let list = eevee_chat::choices::cached(choice.ai, &lists(&state));
+    if let Some(why) = list.and_then(|list| choice.unoffered(&list)) {
+        return Err(format!("nothing chosen: {why}"));
+    }
+    remember(&state, &choice)?;
+    next_choice(&state)
+}
+
 /// The request as the page lists it.
 pub fn summary(chat: &ChatId, stored: &Stored) -> RequestView {
     let at = stored.items.iter().find_map(|item| match item {
@@ -119,10 +290,12 @@ pub fn summary(chat: &ChatId, stored: &Stored) -> RequestView {
     RequestView {
         id: chat.to_string(),
         text: text(stored).to_owned(),
-        ai: stored.head.settings["ai"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
+        ai: choice_of(&stored.head.settings)
+            .map(|choice| ai_name(choice.ai).to_owned())
+            .unwrap_or_default(),
+        model: choice_of(&stored.head.settings)
+            .ok()
+            .and_then(|choice| choice.model),
         state,
         created_at: at
             .and_then(|ms| Timestamp::from_millisecond(ms as i64).ok())
@@ -148,7 +321,10 @@ pub fn start(text: &str) -> Result<()> {
     if text.is_empty() {
         return Err("the request is empty; say what the agent should do".into());
     }
-    let settings = settings::load(&state)?;
+    let choice = next_choice(&state)?;
+    if let Some(why) = unrunnable(&choice) {
+        return Err(why);
+    }
     let Some(pid) = run_lock::holder(&state, RUN_LOCK, state::NAME) else {
         return Err(
             "Rotom isn't running, so nothing can run the request; start it in Prompting Time"
@@ -169,7 +345,7 @@ pub fn start(text: &str) -> Result<()> {
             ));
         }
         let _ = progress::report("Handing your request to Rotom");
-        let settings = serde_json::json!({"ai": settings.ai.name()});
+        let settings = serde_json::to_value(&choice).expect("a choice is JSON");
         let chat = actions::new_chat(&store, settings, Some(&context(text)))
             .map_err(|error| error.to_string())?;
         actions::send(&store, &chat, text).map_err(|error| error.to_string())?;
@@ -192,7 +368,7 @@ pub fn start(text: &str) -> Result<()> {
     }
     println!(
         "Rotom started your request with {}; follow it on Rotom's page.",
-        settings.ai.name()
+        ai_name(choice.ai)
     );
     Ok(())
 }
@@ -283,6 +459,7 @@ pub fn view(id: Option<&str>) -> Result<()> {
         chat,
         running,
         requests,
+        next: next_choice(&state)?,
     };
     println!(
         "{}",
@@ -382,5 +559,17 @@ mod tests {
         );
         assert!(context.chars().count() <= eevee_chat::store::CONTEXT_MAX);
         assert!(!context.chars().any(char::is_control));
+    }
+
+    #[test]
+    fn a_request_from_before_models_runs_its_ai_at_the_default() {
+        let old = choice_of(&serde_json::json!({"ai": "Codex CLI"})).unwrap();
+        assert_eq!((old.ai, old.model), (Ai::Codex, None));
+        let new = serde_json::json!({"ai": "devin", "model": "m", "context_budget": 600000});
+        let new = choice_of(&new).unwrap();
+        assert_eq!(new.ai, Ai::Devin);
+        assert_eq!(new.model.as_deref(), Some("m"));
+        assert_eq!(new.context_budget, Some(600_000));
+        assert!(choice_of(&serde_json::json!({"ai": "Gemini"})).is_err());
     }
 }

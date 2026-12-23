@@ -1,5 +1,5 @@
 import { createStore } from "solid-js";
-import type { ChatReply } from "solid-ditto/chat";
+import type { AgentChoice, AgentChoices, Ai, ChatList, ChatReply } from "solid-ditto/chat";
 import { CallError, connectHost, type HostLink } from "solid-ditto/plugin-page";
 import type { LogResponse, RequestResponse, TaskResponse, TasksResponse } from "./api.gen";
 
@@ -24,8 +24,9 @@ export type RowAction = "send" | "reply" | "redraft" | "skip" | "open" | "done";
 /** The actions the page runs on a task: the row actions, and saving a draft. */
 export type TaskAction = RowAction | "edit-draft";
 
-/** The page's actions on a request: starting one, stopping it, and answering its agent. */
-export type RequestAction = "request" | "request-stop" | "request-answer";
+/** The page's actions on a request: starting one, stopping it, answering its agent, and choosing
+ * the next one's model. */
+export type RequestAction = "request" | "request-stop" | "request-answer" | "request-choose";
 
 /** What became of the last action on a task, which the page shows beside it. */
 export type Outcome =
@@ -271,17 +272,43 @@ export function createPageStore(link: HostLink) {
     },
     /** Hands `text` to the agent as a new request, then shows the newest request. Rotom runs one
      * at a time, so while one runs, nothing is sent and the page says why, quoting the text. */
-    startRequest: async (text: string) => {
+    startRequest: async (text: string): Promise<boolean> => {
       text = text.trim();
-      if (!text) return;
+      if (!text) return false;
       if (state.request?.running) {
         setState((s) => {
           s.requestOutcome = { state: "failed", action: "request", words: `Rotom runs one request at a time; stop this one or wait for it to end. Not sent: "${text}"` };
         });
-        return;
+        return false;
       }
       // "--" ends the options, so a request starting with "-" is still the request.
-      if ((await requestAct("request", ["--", text])) && route !== "/request") open("/request");
+      const started = await requestAct("request", ["--", text]);
+      if (started && route !== "/request") open("/request");
+      return started;
+    },
+    /** A page of the requests, newest activity first, for the header's history: those whose
+     * title holds `query`, after the cursor `before`. */
+    listRequests: (query: string, before: string | null) =>
+      host.call("request-list", [...(query ? ["--query", query] : []), ...(before ? ["--before", before] : [])]) as Promise<ChatList>,
+    /** The models and efforts `ai` offers, for the picker; with `refresh`, asked of its CLI now. */
+    choices: (ai: Ai, refresh: boolean) => host.call("request-choices", [...(refresh ? ["--refresh"] : []), ai]) as Promise<AgentChoices>,
+    /** Chooses what the next request starts with. Returns whether Rotom took it; a refusal shows
+     * where request actions' outcomes show. */
+    choose: async (choice: AgentChoice): Promise<boolean> => {
+      try {
+        const next = (await host.call("request-choose", [JSON.stringify(choice)])) as AgentChoice;
+        setState((s) => {
+          if (s.request) s.request.next = next;
+        });
+        return true;
+      } catch (error) {
+        setState((s) => {
+          s.requestOutcome = { state: "failed", action: "request-choose", words: message(error) };
+        });
+        return false;
+      } finally {
+        read();
+      }
     },
     /** Stops request id. */
     stopRequest: (id: string) => requestAct("request-stop", ["--item", id]),

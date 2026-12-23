@@ -675,3 +675,101 @@ fn a_request_left_running_by_a_killed_rotom_shows_as_stopped() {
     rotom.ok(&["request", "Say hello"]);
     wait_state(&rotom, "done");
 }
+
+#[test]
+fn request_list_pages_the_requests_newest_first_and_searches_their_titles() {
+    let (rotom, _run) = running("Claude Code");
+    let list = |args: &[&str]| -> Value {
+        serde_json::from_str(&rotom.ok(&[&["request-list"][..], args].concat())).unwrap()
+    };
+    assert_eq!(list(&[]), json!({"chats": [], "next": null}));
+    for text in ["Say hello", "Say hello again"] {
+        rotom.ok(&["request", text]);
+        wait_state(&rotom, "done");
+    }
+    let all = list(&[]);
+    let titles: Vec<&str> = (all["chats"].as_array().unwrap().iter())
+        .map(|chat| chat["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Say hello again", "Say hello"]);
+    assert_eq!(all["chats"][0]["ai"], "claude");
+    assert_eq!(all["chats"][0]["status"], "idle");
+    assert_eq!(all["chats"][0]["messages"], 1);
+    assert_eq!(all["next"], Value::Null);
+
+    let first = list(&["--limit", "1"]);
+    assert_eq!(first["chats"][0]["title"], "Say hello again");
+    let cursor = first["next"].as_str().unwrap();
+    let second = list(&["--limit", "1", "--before", cursor]);
+    assert_eq!(second["chats"][0]["title"], "Say hello");
+    assert_eq!(second["next"], Value::Null);
+
+    let found = list(&["--query", "AGAIN"]);
+    assert_eq!(found["chats"].as_array().unwrap().len(), 1);
+    assert_eq!(found["chats"][0]["title"], "Say hello again");
+    assert_eq!(
+        rotom.run(&["request-list", "--limit", "0"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn the_next_request_runs_the_model_and_context_size_request_choose_chose() {
+    let (rotom, _run) = running("Claude Code");
+    // Before a choice, the next request runs the settings' AI at its CLI's default.
+    assert_eq!(view(&rotom)["next"], json!({"ai": "claude"}));
+    let choices: Value = serde_json::from_str(&rotom.ok(&["request-choices", "claude"])).unwrap();
+    assert!(
+        choices["families"]
+            .as_array()
+            .is_some_and(|families| !families.is_empty()),
+        "{choices}"
+    );
+
+    // Refused: an effort on Devin, a size Claude doesn't take, and a model the kept list lacks.
+    for (choice, why) in [
+        (
+            json!({"ai": "devin", "effort": "high"}),
+            "Devin takes no effort",
+        ),
+        (
+            json!({"ai": "claude", "context_budget": 250_000}),
+            "nothing chosen",
+        ),
+        (
+            json!({"ai": "claude", "model": "no-such-model"}),
+            "nothing chosen",
+        ),
+    ] {
+        let out = rotom.run(&["request-choose", &choice.to_string()]);
+        assert_eq!(out.status.code(), Some(1), "{choice}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(why), "{choice}: {stderr}");
+    }
+    assert_eq!(view(&rotom)["next"], json!({"ai": "claude"}));
+
+    let chosen = json!({"ai": "claude", "model": "opus", "context_budget": 300_000});
+    let printed: Value =
+        serde_json::from_str(&rotom.ok(&["request-choose", &chosen.to_string()])).unwrap();
+    assert_eq!(printed, chosen);
+    assert_eq!(view(&rotom)["next"], chosen);
+    rotom.ok(&["request", "Say hello"]);
+    wait_state(&rotom, "done");
+    let shown = view(&rotom);
+    assert_eq!(shown["request"]["ai"], "Claude Code");
+    assert_eq!(shown["request"]["model"], "opus");
+    let argv = rotom.sessions("claude").pop().unwrap();
+    assert!(argv.iter().any(|arg| arg == "--model=opus"), "{argv:?}");
+    assert!(
+        argv.iter()
+            .any(|arg| arg.contains("\"autoCompactWindow\":300000")),
+        "{argv:?}"
+    );
+
+    // Choosing only another AI keeps that AI's last choice; the settings' AI no longer decides.
+    rotom.ok(&["request-choose", r#"{"ai": "devin"}"#]);
+    rotom.ok(&["request-choose", r#"{"ai": "claude"}"#]);
+    assert_eq!(view(&rotom)["next"], chosen);
+    rotom.ok(&["save-settings", r#"{"ai": "Devin"}"#]);
+    assert_eq!(view(&rotom)["next"]["ai"], "claude");
+}

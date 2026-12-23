@@ -47,6 +47,11 @@ pub const REQUESTS: &str = "requests";
 pub const REQUEST_CHATS: &str = "request-chats";
 /// The lock `request` holds while it checks that no request runs and starts one.
 pub const REQUEST_LOCK: &str = "request.lock";
+/// The AI, model, effort, and context size a new request starts with, as the page's picker last
+/// chose them, and each AI's last model, effort, and size, as JSON (`request.rs`).
+pub const REQUEST_CHOICE: &str = "request-choice.json";
+/// The AIs' model lists eevee-chat keeps for the page's picker (`eevee_chat::choices`).
+pub const CHOICES: &str = "choices";
 
 /// The state folder, from eevee-os, as Prompting Time finds it.
 pub fn dir() -> crate::Result<PathBuf> {

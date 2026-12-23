@@ -1,7 +1,7 @@
 // Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with
 // `npm run generate:types`.
 
-import type { ChatState } from "solid-ditto/chat";
+import type { AgentChoice, ChatState } from "solid-ditto/chat";
 
 export type TasksResponse = { format: 1, tasks: Array<TaskView>, };
 
@@ -98,7 +98,12 @@ running: string | null,
 /**
  * The newest requests, newest first, at most 20.
  */
-requests: Array<RequestView>, };
+requests: Array<RequestView>, 
+/**
+ * The AI, model, effort, and context size the next request starts with, which the
+ * composer's picker shows and `request-choose` sets.
+ */
+next: AgentChoice, };
 
 export type RequestView = { 
 /**
@@ -106,9 +111,13 @@ export type RequestView = {
  */
 id: string, text: string, 
 /**
- * As the settings name it: `Claude Code` or `Devin`.
+ * As the settings name it: `Claude Code`, `Devin`, or `Codex CLI`.
  */
-ai: string, state: RequestState, 
+ai: string, 
+/**
+ * The model it runs, as its CLI's `--model` takes it; None for the CLI's default.
+ */
+model: string | null, state: RequestState, 
 /**
  * RFC 3339.
  */

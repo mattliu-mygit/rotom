@@ -1,18 +1,43 @@
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { describe, expect, it } from "vitest";
-import type { ChatItem } from "solid-ditto/chat";
+import type { AgentChoice, AgentChoices, ChatItem, ChatSummary } from "solid-ditto/chat";
 import type { RequestResponse } from "./api.gen";
 import { APPROVAL_ID, REQUEST_ID, requestAnswer, workingItems } from "./fixtures";
 import { renderWithFakeHost } from "./test/host";
 
+/** Claude Code's models, as `request-choices claude` lists them. */
+const CLAUDE: AgentChoices = {
+  ai: "claude",
+  families: [
+    {
+      id: "opus",
+      label: "Opus",
+      options: [
+        { model: "opus", label: "Opus", effort: null, fast: false, window: null },
+        { model: "opus", label: "Opus", effort: "high", fast: false, window: null },
+      ],
+    },
+  ],
+  fetchedAt: "2026-12-24T09:30:00Z",
+  stale: false,
+};
+
 /** A fake Rotom whose `request-view` prints `view()`, recording each call's arguments by action. */
-function rotom(view: () => RequestResponse) {
+function rotom(view: () => RequestResponse, chats: ChatSummary[] = []) {
   const calls: Record<string, string[][]> = {};
   const record = (action: string, args: string[]) => (calls[action] ??= []).push(args);
+  let next: AgentChoice | null = null;
   const actions: Record<string, (args: string[]) => unknown> = {
     tasks: () => ({ format: 1, tasks: [] }),
     log: () => ({ format: 1, entries: [], total: 0 }),
-    "request-view": (args) => (record("request-view", args), view()),
+    "request-view": (args) => (record("request-view", args), { ...view(), ...(next ? { next } : {}) }),
+    "request-list": (args) => {
+      record("request-list", args);
+      const query = args.includes("--query") ? args[args.indexOf("--query") + 1].toLowerCase() : "";
+      return { chats: chats.filter((chat) => chat.title?.toLowerCase().includes(query)), next: null };
+    },
+    "request-choices": (args) => (record("request-choices", args), CLAUDE),
+    "request-choose": (args) => (record("request-choose", args), (next = JSON.parse(args[0]) as AgentChoice)),
   };
   return { calls, actions };
 }
@@ -57,9 +82,9 @@ describe("the Request tab", () => {
     fireEvent.click(await within(container).findByRole("button", { name: "Send" }));
     await waitFor(() => expect(asked).toEqual([["--", "-v check #team"]]));
     await within(container).findByText("Rotom started your request with Claude Code; follow it on Rotom's page.");
-    // One runs at a time: Steer and Queue send nothing while it runs.
-    const steer = await within(container).findByRole("button", { name: "Steer" });
+    // One runs at a time: Steer sends nothing while it runs.
     fireEvent.input(box, { target: { value: "another" } });
+    const steer = await within(container).findByRole("button", { name: "Steer" });
     await waitFor(() => expect(steer).toBeEnabled());
     fireEvent.click(steer);
     await within(container).findByText('Rotom runs one request at a time; stop this one or wait for it to end. Not sent: "another"');
@@ -74,15 +99,59 @@ describe("the Request tab", () => {
     await waitFor(() => expect(stopped).toEqual([["--item", REQUEST_ID]]));
   });
 
-  it("lists the requests before it, each opening its own", async () => {
-    const earlier = { id: "ffeeddccbbaa99887766554433221100", text: "Say hello", ai: "Devin", state: "done" as const, created_at: "2026-12-18T09:00:00Z" };
-    const fake = rotom(() => {
-      const view = requestAnswer({ status: "idle" }, { state: "failed" });
-      return { ...view, requests: [...view.requests, earlier] };
-    });
+  it("the header's history lists past requests through request-list, searches them, and opens one", async () => {
+    const earlier = "ffeeddccbbaa99887766554433221100";
+    const chats: ChatSummary[] = [
+      { id: REQUEST_ID, title: "Open the Devin session in my last ping and tell me its PR", started_at: 1, last_at: Date.now() - 60_000, ai: "claude", model: null, status: "idle", messages: 1 },
+      { id: earlier, title: "Say hello", started_at: 1, last_at: Date.now() - 86_400_000, ai: "Devin", model: null, status: "idle", messages: 1 },
+    ];
+    const fake = rotom(() => requestAnswer({ status: "idle" }, { state: "failed" }), chats);
     const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
-    fireEvent.click(await within(container).findByRole("button", { name: "Say hello" }));
-    await waitFor(() => expect(fake.calls["request-view"].at(-1)).toEqual(["--id", earlier.id]));
+    const heading = await within(container).findByRole("heading", { level: 1, name: "Ask Rotom's agent" });
+    const header = heading.parentElement as HTMLElement;
+    expect(within(header).getByRole("button", { name: "New request" })).toBeInTheDocument();
+    fireEvent.click(within(header).getByRole("button", { name: "Your requests" }));
+    const history = await within(document.body).findByRole("dialog", { name: "Your requests" });
+    await waitFor(() => expect(within(history).getAllByRole("option")).toHaveLength(2));
+    // A request from before Rotom chose models names its AI as the settings do.
+    expect(history).toHaveTextContent("Devin");
+    fireEvent.input(within(history).getByRole("combobox"), { target: { value: "hello" } });
+    await waitFor(() => expect(fake.calls["request-list"].at(-1)).toEqual(["--query", "hello"]));
+    await waitFor(() => expect(within(history).getAllByRole("option")).toHaveLength(1));
+    fireEvent.click(within(history).getByRole("option"));
+    await waitFor(() => expect(fake.calls["request-view"].at(-1)).toEqual(["--id", earlier]));
+  });
+
+  it("New request empties the chat until the next message starts one", async () => {
+    const fake = rotom(() => requestAnswer({ status: "idle", items: [workingItems[0]] }, { state: "done" }));
+    const { container } = renderWithFakeHost({ actions: { ...fake.actions, request: () => "Rotom started your request with Claude Code; follow it on Rotom's page.\n" }, openOnReady: "/request" });
+    await within(container).findByText("Open the Devin session in my last ping and tell me its PR", { selector: "p" });
+    fireEvent.click(within(container).getByRole("button", { name: "New request" }));
+    await waitFor(() => expect(within(container).queryByText("Open the Devin session in my last ping and tell me its PR", { selector: "p" })).toBeNull());
+    expect(within(container).queryByText(/Claude Code · Done/)).toBeNull();
+    fireEvent.input(within(container).getByRole("textbox", { name: "Message" }), { target: { value: "Say hello" } });
+    fireEvent.click(await within(container).findByRole("button", { name: "Send" }));
+    await within(container).findByText("Open the Devin session in my last ping and tell me its PR", { selector: "p" });
+  });
+
+  it("the picker by Send chooses the next request's model and the size its agent compacts at", async () => {
+    const fake = rotom(() => requestAnswer({ status: "idle", context: { used: 120_000, window: 1_000_000, compacts_at: 500_000 } }, { state: "done" }));
+    const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
+    const picker = await within(container).findByRole("button", { name: /^Agent: / });
+    expect(picker.closest(".sc-composer")).not.toBeNull();
+    await waitFor(() => expect(fake.calls["request-choices"]).toEqual([["claude"]]));
+    // The ring shows how full the shown request's context is.
+    await within(container).findByRole("img", { name: "120k of 500k tokens before it compacts" });
+    fireEvent.click(picker);
+    const menu = await within(document.body).findByRole("menu");
+    const group = (name: string) => within(within(menu).getByRole("group", { name: new RegExp(`^${name}`) }));
+    expect(group("Compacts at").getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["Default", "200k", "300k", "400k", "500k"]);
+    fireEvent.click(group("Compacts at").getByRole("menuitemradio", { name: "300k" }));
+    await waitFor(() => expect(fake.calls["request-choose"]).toEqual([[JSON.stringify({ ai: "claude", context_budget: 300_000 })]]));
+    // Another AI is what the next request starts with.
+    fireEvent.click(group("AI").getByRole("menuitemradio", { name: "Devin" }));
+    await waitFor(() => expect(fake.calls["request-choose"].at(-1)).toEqual([JSON.stringify({ ai: "devin" })]));
+    await waitFor(() => expect(fake.calls["request-choices"].at(-1)).toEqual(["devin"]));
   });
 });
 

@@ -107,13 +107,14 @@ export function requestAnswer(chat: Partial<ChatState> = {}, request: Partial<Re
     id: REQUEST_ID,
     text: "Open the Devin session in my last ping and tell me its PR",
     ai: "Claude Code",
+    model: null,
     state: "running",
     created_at: "2026-12-19T10:15:00Z",
     ...request,
   };
-  const state: ChatState = { format: 1, id: shown.id, status: "running", items: [], queue: [], queue_held: false, ...chat };
+  const state: ChatState = { format: 1, id: shown.id, status: "running", items: [], queue: [], queue_held: false, context: null, ...chat };
   const running = shown.state === "running" || shown.state === "queued" ? shown.id : null;
-  return { format: 1, request: shown, chat: state, running, requests: [shown] };
+  return { format: 1, request: shown, chat: state, running, requests: [shown], next: { ai: "claude" } };
 }
 
 /** The agent read a page, whose text is untrusted, and asks to run a command: a step for each

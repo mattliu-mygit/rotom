@@ -119,8 +119,9 @@ enum Command {
     },
     /// For the page: prints the action log's newest 500 entries as JSON, newest first.
     Log,
-    /// Hands your request, in your words, to an agent (the AI the settings name) that can act in
-    /// Chrome and Slack through Rotom's Cua daemon; returns once the running Rotom took it.
+    /// Hands your request, in your words, to an agent (the AI, model, effort, and context size
+    /// `request-choose` last chose, else the settings' AI) that can act in Chrome and Slack
+    /// through Rotom's Cua daemon; returns once the running Rotom took it.
     Request {
         /// What the agent should do.
         #[arg(allow_hyphen_values = true)]
@@ -153,6 +154,29 @@ enum Command {
         #[arg(long, value_name = "REQUEST_ID")]
         id: Option<String>,
     },
+    /// For the page: prints a page of the requests as JSON, newest activity first, and the cursor
+    /// of the next page.
+    RequestList {
+        /// How many, from 1 to 200.
+        #[arg(long, default_value_t = request::LIST_DEFAULT, value_parser = clap::value_parser!(u16).range(1..=200))]
+        limit: u16,
+        /// The cursor a page gave as its `next`, for the page after it.
+        #[arg(long)]
+        before: Option<String>,
+        /// Only requests whose title holds this text, ignoring case.
+        #[arg(long, allow_hyphen_values = true)]
+        query: Option<String>,
+    },
+    /// Prints the models and efforts an AI (claude, codex, or devin) offers for the page's picker.
+    RequestChoices {
+        /// Ask the AI's CLI again now, rather than reading the list kept for an hour.
+        #[arg(long)]
+        refresh: bool,
+        ai: String,
+    },
+    /// Chooses the AI, model, effort, and context size the next request starts with, given as JSON
+    /// such as {"ai": "devin", "model": "...", "context_budget": 500000}, and prints it.
+    RequestChoose { choice: String },
 }
 
 /// The actions Prompting Time confirms, whose arguments end with `--print` or `--expect
@@ -222,6 +246,25 @@ fn main() -> ExitCode {
         }
         Command::RequestStop { item } => request::stop(item.as_deref()),
         Command::RequestView { id } => request::view(id.as_deref()),
+        Command::RequestList {
+            limit,
+            before,
+            query,
+        } => request::list_page(limit.into(), before.as_deref(), query.as_deref()).map(|page| {
+            println!("{}", serde_json::to_string(&page).expect("a list is JSON"));
+        }),
+        Command::RequestChoices { refresh, ai } => request::choices(&ai, refresh).map(|choices| {
+            println!(
+                "{}",
+                serde_json::to_string(&choices).expect("choices are JSON")
+            );
+        }),
+        Command::RequestChoose { choice } => request::choose(&choice).map(|next| {
+            println!(
+                "{}",
+                serde_json::to_string(&next).expect("a choice is JSON")
+            );
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

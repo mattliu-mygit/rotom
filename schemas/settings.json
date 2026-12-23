@@ -35,7 +35,7 @@
     },
     "ai": {
       "title": "AI",
-      "description": "The AI command-line tool that suggests which pings need a reply, once per poll with new pings, and drafts a reply when you choose Reply. Claude Code needs the claude command, signed in; Devin the devin command, signed in; Codex CLI OpenAI's codex command, signed in with codex login. Neither run gets your Slack session or Devin token, and neither can send: only Send does, after your confirmation.",
+      "description": "The AI command-line tool that suggests which pings need a reply, once per poll with new pings, and drafts a reply when you choose Reply. Claude Code needs the claude command, signed in; Devin the devin command, signed in; Codex CLI OpenAI's codex command, signed in with codex login. Neither run gets your Slack session or Devin token, and neither can send: only Send does, after your confirmation. A request to the agent runs this AI too until you choose one by Send on the Request tab.",
       "enum": [
         "Claude Code",
         "Devin",

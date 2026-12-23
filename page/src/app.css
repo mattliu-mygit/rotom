@@ -203,8 +203,3 @@ h2 {
 .r-chat {
   min-block-size: 24rem;
 }
-
-.r-earlier {
-  display: grid;
-  gap: var(--s-space-4);
-}

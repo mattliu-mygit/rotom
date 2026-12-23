@@ -120,6 +120,10 @@ pub struct RequestResponse {
     pub running: Option<String>,
     /// The newest requests, newest first, at most 20.
     pub requests: Vec<RequestView>,
+    /// The AI, model, effort, and context size the next request starts with, which the
+    /// composer's picker shows and `request-choose` sets.
+    #[ts(type = "AgentChoice")]
+    pub next: eevee_chat::choice::Choice,
 }
 
 /// A request: its chat's ID, Matt's words, the AI that runs it, where it is, and when he asked.
@@ -128,8 +132,10 @@ pub struct RequestView {
     /// Its chat's ID, 32 hex digits.
     pub id: String,
     pub text: String,
-    /// As the settings name it: `Claude Code` or `Devin`.
+    /// As the settings name it: `Claude Code`, `Devin`, or `Codex CLI`.
     pub ai: String,
+    /// The model it runs, as its CLI's `--model` takes it; None for the CLI's default.
+    pub model: Option<String>,
     pub state: RequestState,
     /// RFC 3339.
     pub created_at: String,
@@ -188,7 +194,7 @@ impl From<&Task> for TaskView {
 }
 
 #[cfg(test)]
-const HEADER: &str = "// Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with\n// `npm run generate:types`.\n\nimport type { ChatState } from \"solid-ditto/chat\";\n";
+const HEADER: &str = "// Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with\n// `npm run generate:types`.\n\nimport type { AgentChoice, ChatState } from \"solid-ditto/chat\";\n";
 
 /// page/src/api.gen.ts as the types render now; only the test below uses it.
 #[cfg(test)]

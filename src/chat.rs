@@ -38,6 +38,8 @@ use eevee::spec::{
     Additions, Agent, ClaudeOptions, CodexOptions, DevinOptions, Level, Login, Placement, Profile,
     RunSpec, Settings,
 };
+use eevee_chat::choice::{self, Choice};
+use eevee_chat::choices::Ai;
 use eevee_chat::format::Item;
 use eevee_chat::store::{FileStore, Store};
 use eevee_chat::tools::ToolServer;
@@ -48,7 +50,7 @@ use serde_json::json;
 use tempfile::TempDir;
 
 use crate::cua::{self, Daemon, StartError};
-use crate::settings::Ai;
+use crate::request::{ai_name, choice_of, lists};
 use crate::{Result, log, state};
 
 /// How long one turn may run, approvals included. The request as a whole has no limit: a turn
@@ -146,19 +148,18 @@ impl Product for Requests {
 
 impl Requests {
     /// Starts Cua's daemon and makes the agent's folder for the opening request's session, then
-    /// plans it on the request's AI.
+    /// plans it on the request's AI, model, effort, and context size.
     fn plan(&self, opening: &Opening) -> Result<Plan> {
-        let ai = match opening.settings["ai"].as_str() {
-            Some("Claude Code") => Ai::Claude,
-            Some("Devin") => Ai::Devin,
-            Some("Codex CLI") => Ai::Codex,
-            other => return Err(format!("a request's AI {other:?} isn't one Rotom knows")),
-        };
+        let choice = choice_of(opening.settings)?;
         let workdir = self.equip()?;
         let transcripts = self.store.folder(opening.chat).join("transcript");
         std::fs::create_dir_all(&transcripts)
             .map_err(|error| format!("can't make {}: {error}", transcripts.display()))?;
-        plan(ai, workdir, transcripts, server(&self.state))
+        let mut plan = plan(&choice, workdir, transcripts, server(&self.state))?;
+        // With the AI's kept list, a model whose window is 1M tokens or more compacts at
+        // eevee-chat's default size unless the request chose one.
+        plan.choices = Some(lists(&self.state));
+        Ok(plan)
     }
 
     /// Starts Cua's daemon and makes the agent's folder, stopping any the request had already,
@@ -216,19 +217,31 @@ fn server(state: &Path) -> ToolServer {
     }
 }
 
-/// The plan of a request's session: `ai`'s spec, with Cua's `server` as its tool server, kept
-/// until its turn ends. A follow-up is a new request, so a Devin session would otherwise keep
-/// `devin acp` running, Matt's settings and MCP servers loaded, in the folder the request's end
-/// removes.
-fn plan(ai: Ai, workdir: PathBuf, transcripts: PathBuf, server: ToolServer) -> Result<Plan> {
+/// The plan of a request's session: the spec of `choice`'s AI, at its model, effort, and context
+/// size, with Cua's `server` as its tool server, kept until its turn ends. A follow-up is a new
+/// request, so a Devin session would otherwise keep `devin acp` running, Matt's settings and MCP
+/// servers loaded, in the folder the request's end removes.
+fn plan(
+    choice: &Choice,
+    workdir: PathBuf,
+    transcripts: PathBuf,
+    server: ToolServer,
+) -> Result<Plan> {
+    let ai = choice.ai;
+    let mut spec = spec(ai, workdir, transcripts)?;
+    let settings = serde_json::to_value(choice).expect("a choice is JSON");
+    choice::apply(&settings, &mut spec)
+        .map_err(|error| format!("{} can't run the request: {error}", ai_name(ai)))?;
+    spec.check()
+        .map_err(|error| format!("{} can't run the request: {}", ai_name(ai), error.message))?;
     Ok(Plan {
         tools: vec![server],
         keep: Keep::UntilTurnEnds,
         notes: vec![
             "Started Cua Driver for Chrome and Slack".into(),
-            format!("Starting {}", ai.name()),
+            format!("Starting {}", ai_name(ai)),
         ],
-        ..Plan::new(spec(ai, workdir, transcripts)?)
+        ..Plan::new(spec)
     })
 }
 
@@ -241,8 +254,9 @@ fn log_end(state: &Path, chat: &ChatId, ok: bool, error: Option<String>) {
     log::append(state, entry);
 }
 
-/// The session's spec: `ai` at level ask, in `workdir`. The host adds Cua as its tool server,
-/// whose tools run without asking.
+/// The session's spec: `ai` at level ask, in `workdir`, at its CLI's default model; [`plan`]
+/// applies the request's choice to it. The host adds Cua as its tool server, whose tools run
+/// without asking.
 fn spec(ai: Ai, workdir: PathBuf, transcripts: PathBuf) -> Result<RunSpec> {
     let (agent, settings, web, keep_session) = match ai {
         Ai::Claude => (
@@ -314,7 +328,7 @@ fn spec(ai: Ai, workdir: PathBuf, transcripts: PathBuf) -> Result<RunSpec> {
         after: Vec::new(),
     };
     spec.check()
-        .map_err(|error| format!("{} can't run the request: {}", ai.name(), error.message))?;
+        .map_err(|error| format!("{} can't run the request: {}", ai_name(ai), error.message))?;
     Ok(spec)
 }
 
@@ -325,6 +339,15 @@ mod tests {
 
     /// The spec `ai`'s request opens its session with, as the host makes it from the plan.
     fn checked(ai: Ai) -> Result<RunSpec> {
+        checked_choice(&Choice {
+            ai,
+            model: None,
+            effort: None,
+            context_budget: None,
+        })
+    }
+
+    fn checked_choice(choice: &Choice) -> Result<RunSpec> {
         let folder = tempfile::tempdir().unwrap();
         let workdir = folder.path().join("work");
         std::fs::create_dir(&workdir).unwrap();
@@ -332,7 +355,7 @@ mod tests {
             name: SERVER.into(),
             command: vec!["/bin/cua-driver".into(), "mcp".into()],
         };
-        let plan = plan(ai, workdir, PathBuf::from("/transcripts"), server)?;
+        let plan = plan(choice, workdir, PathBuf::from("/transcripts"), server)?;
         assert_eq!(plan.keep, Keep::UntilTurnEnds);
         plan.session_spec(&ChatId::new().unwrap())
     }
@@ -340,7 +363,7 @@ mod tests {
     #[test]
     fn each_ai_gets_cua_as_its_one_mcp_server_at_level_ask() {
         for ai in [Ai::Claude, Ai::Devin, Ai::Codex] {
-            let spec = checked(ai).unwrap_or_else(|error| panic!("{}: {error}", ai.name()));
+            let spec = checked(ai).unwrap_or_else(|error| panic!("{}: {error}", ai_name(ai)));
             assert_eq!(spec.additions.mcp_servers.len(), 1);
             let McpServer { name, command, env } = &spec.additions.mcp_servers[0];
             assert_eq!((name.as_str(), command.len()), (SERVER, 2));
@@ -370,5 +393,45 @@ mod tests {
         };
         assert_eq!(options.approved_mcp_servers, vec![SERVER]);
         assert_eq!(spec.profile.settings, Settings::None);
+    }
+
+    #[test]
+    fn a_requests_model_effort_and_context_size_apply_and_rotoms_options_stay() {
+        let choice = Choice {
+            ai: Ai::Claude,
+            model: Some("opus".into()),
+            effort: Some("high".into()),
+            context_budget: Some(300_000),
+        };
+        let spec = checked_choice(&choice).unwrap();
+        let Agent::Claude { model, options } = &spec.agent else {
+            panic!("not Claude");
+        };
+        assert_eq!(model.as_deref(), Some("opus"));
+        assert_eq!(options.context_budget, Some(300_000));
+        assert!(options.disable_auto_memory);
+        assert_eq!(options.allowed_tools, vec!["mcp__cua"]);
+        assert_eq!(spec.profile.effort, Some(eevee::spec::Effort::High));
+        assert_eq!(spec.profile.level, Level::Ask);
+
+        let devin = Choice {
+            ai: Ai::Devin,
+            model: Some("claude-opus-5-5-medium-fast".into()),
+            effort: None,
+            context_budget: Some(800_000),
+        };
+        let spec = checked_choice(&devin).unwrap();
+        let Agent::Devin { model, options } = &spec.agent else {
+            panic!("not Devin");
+        };
+        assert_eq!(model.as_deref(), Some("claude-opus-5-5-medium-fast"));
+        assert_eq!(options.context_budget, Some(800_000));
+
+        // A size the AI doesn't take is refused.
+        let refused = Choice {
+            context_budget: Some(250_000),
+            ..choice
+        };
+        assert!(checked_choice(&refused).is_err());
     }
 }
