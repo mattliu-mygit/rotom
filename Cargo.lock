@@ -1026,7 +1026,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "toml_edit",
  "ts-rs",
  "ureq",
 ]

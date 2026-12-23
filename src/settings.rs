@@ -4,11 +4,10 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
-use std::{fs, io};
 
+use eevee_os::settings;
 use jsonschema::Validator;
 use serde_json::{Map, Value};
-use toml_edit::{DocumentMut, Item};
 
 use crate::{Result, state};
 
@@ -68,7 +67,7 @@ impl Ai {
 impl Default for Settings {
     /// The schema's defaults.
     fn default() -> Self {
-        from_values(&values(None))
+        from_values(&with_defaults(&Value::Null))
     }
 }
 
@@ -129,36 +128,17 @@ fn check(values: &Map<String, Value>, source: &str) -> Result<()> {
     }
 }
 
-/// The settings file, or None when there is none yet.
-fn document(path: &Path) -> Result<Option<DocumentMut>> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("can't read {}: {error}", path.display())),
-    };
-    text.parse()
-        .map(Some)
-        .map_err(|error| format!("{} is not TOML: {error}", path.display()))
-}
-
-/// The schema's defaults under the file's values. A value TOML holds that JSON can't, such as a
-/// date or a table, reads as null, which the schema then refuses.
-fn values(document: Option<&DocumentMut>) -> Map<String, Value> {
+/// The schema's defaults under `file`'s values, such as `{"poll_minutes": 15}`. A value JSON reads
+/// from TOML that the schema doesn't allow, such as a table, is refused by the check.
+fn with_defaults(file: &Value) -> Map<String, Value> {
     let mut values: Map<String, Value> = schema()["properties"]
         .as_object()
         .into_iter()
         .flatten()
         .filter_map(|(key, property)| Some((key.clone(), property.get("default")?.clone())))
         .collect();
-    for (key, item) in document.into_iter().flat_map(DocumentMut::iter) {
-        let value = match item.as_value() {
-            Some(toml_edit::Value::Integer(number)) => Value::from(*number.value()),
-            Some(toml_edit::Value::Float(number)) => Value::from(*number.value()),
-            Some(toml_edit::Value::String(text)) => Value::from(text.value().as_str()),
-            Some(toml_edit::Value::Boolean(flag)) => Value::from(*flag.value()),
-            _ => Value::Null,
-        };
-        values.insert(key.to_owned(), value);
+    if let Some(file) = file.as_object() {
+        values.extend(file.clone());
     }
     values
 }
@@ -170,7 +150,8 @@ pub fn read(state: &Path) -> Result<Value> {
 
 fn checked_values(state: &Path) -> Result<Map<String, Value>> {
     let path = state.join(state::SETTINGS);
-    let values = values(document(&path)?.as_ref());
+    let file = settings::Settings::read(&path).map_err(|error| error.to_string())?;
+    let values = with_defaults(&file.json());
     check(&values, &path.display().to_string())?;
     Ok(values)
 }
@@ -181,10 +162,8 @@ pub fn load(state: &Path) -> Result<Settings> {
 
 /// Saves `changes_json`, the settings to change as one JSON object, such as `{"poll_minutes": 15}`,
 /// once the changes and the settings they give all fit the schema; returns the settings saved.
-///
-/// Two saves at the same moment, such as from Prompting Time and a terminal, can each keep only
-/// their own change, since neither locks the file; add a lock if something other than the
-/// Settings tab starts saving.
+/// Of two saves at once, such as from Prompting Time and a terminal, neither loses the other's
+/// change (`eevee_os::settings`).
 pub fn save(state: &Path, changes_json: &str) -> Result<Value> {
     let changes: Value = serde_json::from_str(changes_json)
         .map_err(|error| format!("the settings are not JSON: {error}"))?;
@@ -193,39 +172,17 @@ pub fn save(state: &Path, changes_json: &str) -> Result<Value> {
     };
     check(&changes, "the settings")?;
     let path = state.join(state::SETTINGS);
-    let existing = document(&path)?;
-    let header = if existing.is_some() { "" } else { HEADER };
-    let mut document = existing.unwrap_or_default();
-    for (key, value) in &changes {
-        set(&mut document, key, value)?;
+    let mut file = settings::Settings::read(&path).map_err(|error| error.to_string())?;
+    file.set(&[], &Value::Object(changes))?;
+    // The first save writes a file that says what it is; one another save made meanwhile is
+    // saved to as any other.
+    let made = !path.exists()
+        && eevee_os::fs::write_new(&path, format!("{HEADER}{file}").as_bytes()).is_ok();
+    if !made {
+        file.save(&path, |values| {
+            check(&with_defaults(values), "the settings")
+        })
+        .map_err(|error| error.to_string())?;
     }
-    let values = values(Some(&document));
-    check(&values, "the settings")?;
-    eevee_os::fs::write_atomic(&path, format!("{header}{document}").as_bytes())
-        .map_err(|error| format!("can't write {}: {error}", path.display()))?;
-    Ok(Value::Object(values))
-}
-
-/// Sets `key` to `value`, keeping the comments around its line.
-fn set(document: &mut DocumentMut, key: &str, value: &Value) -> Result<()> {
-    let new = if let Some(number) = value.as_i64() {
-        toml_edit::Value::from(number)
-    } else if let Some(text) = value.as_str() {
-        toml_edit::Value::from(text)
-    } else if let Some(flag) = value.as_bool() {
-        toml_edit::Value::from(flag)
-    } else {
-        return Err(format!("Rotom can't save {key} = {value} in settings.toml"));
-    };
-    match document.get_mut(key).and_then(Item::as_value_mut) {
-        Some(old) => {
-            let decor = old.decor().clone();
-            *old = new;
-            *old.decor_mut() = decor;
-        }
-        None => {
-            document.insert(key, Item::Value(new));
-        }
-    }
-    Ok(())
+    Ok(Value::Object(with_defaults(&file.json())))
 }
