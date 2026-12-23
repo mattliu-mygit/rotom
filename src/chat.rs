@@ -54,7 +54,9 @@ use crate::{Result, convert, log, signals, state};
 
 /// How often the thread looks whether the request with the daemon has ended.
 const TICK: Duration = Duration::from_millis(200);
-/// How long one turn may run, approvals included.
+/// How long one turn may run, approvals included. The request as a whole has no limit: a turn
+/// after its first starts only from guidance Matt confirmed (Codex takes it into the running
+/// turn instead), so this bounds every stretch the agent runs on its own.
 const LIMIT: Duration = Duration::from_secs(90 * 60);
 /// The tool server's name, which names its tools to the agent: `mcp__cua__click`.
 const SERVER: &str = "cua";
