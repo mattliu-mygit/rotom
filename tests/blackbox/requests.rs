@@ -204,14 +204,18 @@ fn claude_and_devin_call_cuas_tools_without_asking() {
 }
 
 #[test]
-fn a_codex_request_approves_cuas_tools_and_asks_before_a_command() {
+fn a_codex_request_calls_cuas_tools_without_asking_and_asks_before_a_command() {
     let (rotom, _run) = running("Codex CLI");
-    // A command waits for Matt's confirmed answer.
-    rotom.ok(&["request", "approve the note"]);
-    let (request, approval) = wait_approval(&rotom);
-    let id = approval["id"].as_str().unwrap().to_owned();
-    // thread/start names exactly one MCP server: Cua, on Rotom's socket for requests, whose tools
-    // Codex runs without asking.
+    rotom.cua_answer("get_guide", json!({"guide": "Cua"}));
+    rotom.ok(&["request", r#"mcp cua get_guide {}"#]);
+    wait_state(&rotom, "done");
+    // The stand-in asks before a tool call of a server its thread didn't approve, as Codex does
+    // at ask; Cua's are approved, so the call ran without asking.
+    assert_eq!(answer(&rotom), r#"The tool said: {"guide":"Cua"}"#);
+    assert!(!kinds(&rotom).contains(&"approval".to_owned()));
+    assert!(rotom.cua_calls().contains(&"mcp-call get_guide".to_owned()));
+    let request = view(&rotom)["request"]["id"].as_str().unwrap().to_owned();
+    // thread/start names exactly one MCP server: Cua, on Rotom's socket for requests, approved.
     let transcripts = rotom.state.join("chats").join(&request).join("transcript");
     let stream = fs::read_dir(&transcripts)
         .unwrap()
@@ -236,6 +240,12 @@ fn a_codex_request_approves_cuas_tools_and_asks_before_a_command() {
             "default_tools_approval_mode": "approve",
         }})
     );
+    wait_daemon_stopped(&rotom);
+
+    // A command still waits for Matt's confirmed answer.
+    rotom.ok(&["request", "approve the note"]);
+    let (request, approval) = wait_approval(&rotom);
+    let id = approval["id"].as_str().unwrap().to_owned();
     let printed = rotom.ok(&["request-answer", &request, &id, "decline", "--print"]);
     rotom.ok(&[
         "request-answer",
@@ -247,7 +257,7 @@ fn a_codex_request_approves_cuas_tools_and_asks_before_a_command() {
     ]);
     wait_state(&rotom, "done");
     assert_eq!(answer(&rotom), "decline");
-    assert_eq!(rotom.sessions("codex").len(), 1);
+    assert_eq!(rotom.sessions("codex").len(), 2);
     wait_daemon_stopped(&rotom);
 }
 

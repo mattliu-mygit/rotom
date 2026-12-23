@@ -350,7 +350,7 @@ mod tests {
             assert!(!spec.allow_full_locally);
             assert_eq!(
                 spec.additions.env.keys().collect::<Vec<_>>(),
-                [eevee_chat::AGENT_VAR]
+                [eevee_os::agent::AGENT_VAR]
             );
             spec.check().unwrap();
         }

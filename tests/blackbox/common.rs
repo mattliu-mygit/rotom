@@ -24,6 +24,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use eevee::registry::Cli;
+use eevee_os::agent::AGENT_VAR;
 use eevee_os::spawn::Spawn;
 use serde_json::Value;
 
@@ -39,9 +40,6 @@ pub struct Rotom {
 
 /// A port nothing listens on, so a call that reaches it fails at once.
 const NOWHERE: &str = "http://127.0.0.1:9";
-
-/// The variable eevee-chat sets in a chat's agent's environment, which its commands inherit.
-const AGENT_VAR: &str = "EEVEE_CHAT_AGENT";
 
 impl Rotom {
     pub fn new() -> Rotom {

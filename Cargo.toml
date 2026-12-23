@@ -7,17 +7,17 @@ description = "Rotom's single binary: Prompting Time's start command (rotom run)
 
 [dependencies]
 # The plugin side of Prompting Time's plugin contract, pinned by rev; bump the rev to take a new one.
-prompting-time-plugin = { git = "https://github.com/mattliu-mygit/prompting-time", rev = "c0e070e8730d7ff00a3a1fa6ade2b24d38ad81da" }
+prompting-time-plugin = { git = "https://github.com/mattliu-mygit/prompting-time", rev = "288bef07db5cc253e77a0b6d6a319d9767b37545" }
 clap = { version = "4", features = ["derive"] }
 # Runs the AI judge and the reply drafts through the agent CLI the settings name, and requests
 # through eevee-chat, eevee's chat layer, from the same rev; bump both revs together to take a new
 # eevee.
-eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "b6c516b890aaf827491374f2e779d807c42ed39b" }
-eevee-chat = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "b6c516b890aaf827491374f2e779d807c42ed39b" }
+eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "e5cd6a1eae7e2d09e45a91977492a40854bd38ef" }
+eevee-chat = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "e5cd6a1eae7e2d09e45a91977492a40854bd38ef" }
 # What eevee's crates and the plugins share of the operating system: the state folder, signals,
 # the time-limited runner and the spawn lock, whole-file writes, and the settings file. From
 # eevee's rev, the one prompting-time-plugin pins too, so the build has one eevee-os.
-eevee-os = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "b6c516b890aaf827491374f2e779d807c42ed39b" }
+eevee-os = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "e5cd6a1eae7e2d09e45a91977492a40854bd38ef" }
 jiff = "1"
 jsonschema = { version = "0.65", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -40,7 +40,7 @@ security-framework = "3"
 
 [dev-dependencies]
 # eevee's stand-in agent CLIs, which the request tests run (`eevee::fake`).
-eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "b6c516b890aaf827491374f2e779d807c42ed39b", features = ["fake"] }
+eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "e5cd6a1eae7e2d09e45a91977492a40854bd38ef", features = ["fake"] }
 # Signals to the processes the tests start, and whether they still run.
 libc = "0.2"
 tempfile = "3"
