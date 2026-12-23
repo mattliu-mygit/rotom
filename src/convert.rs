@@ -5,15 +5,19 @@
 //! convert, as are what the old format left beside it: `approvals/`, `request-current`, and
 //! `request-start`.
 //!
-//! A converted chat holds Matt's words, the agent's messages, notes, the approvals with how he
-//! answered them (their options weren't kept), and how the request ended, then a note saying it was
-//! converted. eevee-chat's format has no tool steps, so the steps stay in the copy only. The
-//! agent's session isn't kept: a request was one session, and a follow-up is a new request.
+//! A converted chat holds Matt's words, the agent's messages, its tool steps, notes, the approvals
+//! with how he answered them (their options weren't kept), and how the request ended, then a note
+//! saying it was converted. A step whose status changed was written again under its id; it becomes
+//! one step item, at its first place, as last written, and one still pending or running fails, as
+//! eevee-chat fails a step its turn ended before. The agent's session isn't kept: a request was one
+//! session, and a follow-up is a new request.
 
 use std::fs;
 use std::path::Path;
 
-use eevee::events::EndReason;
+use std::collections::HashMap;
+
+use eevee::events::{EndReason, StepStatus, ToolKind};
 use eevee_chat::HostId;
 use eevee_chat::format::{Asked, Item};
 use eevee_chat::store::{Change, FileStore, Step, Store};
@@ -45,7 +49,14 @@ enum OldEvent {
     Message {
         text: String,
     },
-    Step {},
+    /// A tool call; its `id` repeats as its status changes.
+    Step {
+        at: String,
+        id: String,
+        title: String,
+        status: String,
+        detail: Option<String>,
+    },
     Approval {
         id: String,
         title: String,
@@ -93,8 +104,8 @@ pub fn convert(state: &Path) -> Result<()> {
             match read(&from) {
                 Ok((request, events)) => {
                     let note = format!(
-                        "Converted from Rotom's earlier format for requests; its tool steps are \
-                         only in {name}/{id}/."
+                        "Converted from Rotom's earlier format for requests; the original is in \
+                         {name}/{id}/."
                     );
                     write(
                         state,
@@ -164,6 +175,19 @@ fn millis(at: &str) -> u64 {
 
 /// The chat's items for `request` and its `events`, ending with `note`.
 fn items(request: &OldRequest, events: Vec<OldEvent>, note: String) -> Vec<Item> {
+    // Each step as last written.
+    let last: HashMap<String, (String, String, Option<String>)> = (events.iter())
+        .filter_map(|event| match event {
+            OldEvent::Step {
+                id,
+                title,
+                status,
+                detail,
+                ..
+            } => Some((id.clone(), (title.clone(), status.clone(), detail.clone()))),
+            _ => None,
+        })
+        .collect();
     let mut items = Vec::new();
     let mut next = 0;
     let mut id = || {
@@ -183,7 +207,26 @@ fn items(request: &OldRequest, events: Vec<OldEvent>, note: String) -> Vec<Item>
                 text,
                 streaming: false,
             }),
-            OldEvent::Step {} => {}
+            OldEvent::Step { at, id: step, .. } => {
+                let id = format!("step-{step}");
+                if items.iter().any(|item| item.id() == id) {
+                    continue;
+                }
+                let (title, status, detail) = last[&step].clone();
+                let status = match status.as_str() {
+                    "completed" => StepStatus::Completed,
+                    // Pending or running when the request ended.
+                    _ => StepStatus::Failed,
+                };
+                items.push(Item::Step {
+                    id,
+                    tool: ToolKind::Other,
+                    title,
+                    detail,
+                    status,
+                    started_at: millis(&at),
+                });
+            }
             OldEvent::Approval { id, title, detail } => items.push(Item::Approval {
                 id,
                 title,

@@ -603,7 +603,10 @@ fn old_requests_convert_to_chats_once_with_a_copy_kept() {
         &[
             json!({"type": "asked", "at": "2026-12-19T10:15:00Z", "text": "Open the PR"}),
             json!({"type": "note", "at": "2026-12-19T10:15:01Z", "text": "Started Claude Code"}),
-            json!({"type": "step", "at": "2026-12-19T10:15:02Z", "id": "s1", "title": "mcp__cua__click", "status": "completed", "detail": null}),
+            json!({"type": "step", "at": "2026-12-19T10:15:02Z", "id": "s1", "title": "mcp__cua__click", "status": "running", "detail": null}),
+            json!({"type": "step", "at": "2026-12-19T10:15:02Z", "id": "s2", "title": "mcp__cua__zoom", "status": "pending", "detail": null}),
+            json!({"type": "step", "at": "2026-12-19T10:15:03Z", "id": "s1", "title": "mcp__cua__click", "status": "completed", "detail": "clicked"}),
+            json!({"type": "step", "at": "2026-12-19T10:15:03Z", "id": "s2", "title": "mcp__cua__zoom", "status": "failed", "detail": "refused"}),
             json!({"type": "approval", "at": "2026-12-19T10:15:03Z", "id": approval, "title": "gh pr view 7", "detail": null}),
             json!({"type": "answered", "at": "2026-12-19T10:15:04Z", "id": approval, "answer": "Allow", "guidance": null}),
             json!({"type": "message", "at": "2026-12-19T10:15:05Z", "id": "m1", "text": "PR 7."}),
@@ -615,7 +618,10 @@ fn old_requests_convert_to_chats_once_with_a_copy_kept() {
         json!({"id": "request-20261219-111500-000001-4d5e6f", "text": "slow", "ai": "Devin",
                "state": "running", "created_at": "2026-12-19T11:15:00Z", "updated_at": "2026-12-19T11:15:00Z",
                "ended_at": null, "error": null, "answer": null}),
-        &[json!({"type": "asked", "at": "2026-12-19T11:15:00Z", "text": "slow"})],
+        &[
+            json!({"type": "asked", "at": "2026-12-19T11:15:00Z", "text": "slow"}),
+            json!({"type": "step", "at": "2026-12-19T11:15:01Z", "id": "s1", "title": "mcp__cua__get_window_state", "status": "running", "detail": null}),
+        ],
     );
     // A confirm action's saved request stays; the old format's leftovers go.
     fs::write(requests.join("send-t1.json"), "{}").unwrap();
@@ -655,17 +661,55 @@ fn old_requests_convert_to_chats_once_with_a_copy_kept() {
         .collect();
     assert_eq!(
         kinds,
-        ["user", "note", "approval", "assistant", "ended", "note"]
+        [
+            "user",
+            "note",
+            "step",
+            "step",
+            "approval",
+            "assistant",
+            "ended",
+            "note"
+        ]
     );
-    assert_eq!(items[2]["id"], approval);
-    assert_eq!(items[2]["status"], "answered");
-    assert_eq!(items[2]["answer"], "Allow");
-    assert_eq!(items[4]["reason"], "completed");
-    let note = items[5]["text"].as_str().unwrap();
+    // Each step once, at its first place, as last written.
+    let step = |item: &Value| {
+        let field = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
+        (field("title"), field("status"), field("detail"))
+    };
+    assert_eq!(
+        [step(&items[2]), step(&items[3])],
+        [
+            (
+                "mcp__cua__click".into(),
+                "completed".into(),
+                "clicked".into()
+            ),
+            ("mcp__cua__zoom".into(), "failed".into(), "refused".into())
+        ]
+    );
+    assert_eq!(items[2]["started_at"], 1797675302000u64);
+    assert_eq!(items[4]["id"], approval);
+    assert_eq!(items[4]["status"], "answered");
+    assert_eq!(items[4]["answer"], "Allow");
+    assert_eq!(items[6]["reason"], "completed");
+    let note = items[7]["text"].as_str().unwrap();
     assert!(
         note.starts_with("Converted from Rotom's earlier format"),
         "{note}"
     );
+
+    // A step the crashed request left running failed, as eevee-chat fails a turn's leftovers.
+    let second = shown["requests"][0]["id"].as_str().unwrap();
+    let read: Value = serde_json::from_str(&rotom.ok(&["request-view", "--id", second])).unwrap();
+    let items = read["chat"]["items"].as_array().unwrap();
+    let kinds: Vec<&str> = items
+        .iter()
+        .map(|item| item["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["user", "step", "note", "ended", "note"]);
+    assert_eq!(items[1]["status"], "failed");
+    assert_eq!(items[3]["reason"], "interrupted");
 
     // The originals are copied whole and then removed; nothing converts twice.
     let backup = fs::read_dir(&rotom.state)
