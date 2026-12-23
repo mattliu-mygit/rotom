@@ -63,9 +63,10 @@ pub fn draft(id: &str, redraft: bool, note: Option<&str>) -> Result<()> {
     let settings = settings::load(&state)?;
     let Some(slack) = Slack::from_keychain(&settings)? else {
         signin::needed(&state, &signin::Why::Missing);
-        return Err(
-            "Rotom finds no Slack session in the Keychain; see the Sign in to Slack blocker".into(),
-        );
+        return Err(format!(
+            "Rotom finds no Slack session in {}; see the Sign in to Slack blocker",
+            crate::secrets::kept_in()
+        ));
     };
     let action = if redraft { "redraft" } else { "reply" };
     task.state = State::Drafting;

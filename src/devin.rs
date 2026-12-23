@@ -116,8 +116,11 @@ impl<'a> Lookup<'a> {
     /// The pull requests Devin's page of `session` links, read in Chrome, or what an earlier read
     /// within the hour found.
     fn chrome(&mut self, session: &str) -> crate::Result<Vec<String>> {
+        if let Some(why) = crate::cua::unavailable() {
+            return Err(format!("Devin's page in Chrome: {why}"));
+        }
         let now = Timestamp::now();
-        let mut pages = page_reads(self.state);
+        let mut pages = page_reads();
         if let Some(read) = pages.get(session)
             && let Some(at) = read["at"]
                 .as_str()
@@ -180,12 +183,16 @@ impl<'a> Lookup<'a> {
                     .is_some_and(|at| now.duration_since(at) < PAGE_AGAIN_AFTER)
             });
             pages.insert(session.to_owned(), record);
-            let path = self.state.join(state::DEVIN_PAGES);
             let text = serde_json::to_string_pretty(&pages).expect("a map is JSON");
-            if let Err(error) =
-                eevee_os::fs::write_atomic(&path, format!("{text}\n").as_bytes(), 0o600)
-            {
-                eprintln!("can't write {}: {error}", path.display());
+            match pages_file() {
+                Ok(path) => {
+                    if let Err(error) =
+                        eevee_os::fs::write_atomic(&path, format!("{text}\n").as_bytes(), 0o600)
+                    {
+                        eprintln!("can't write {}: {error}", path.display());
+                    }
+                }
+                Err(error) => eprintln!("can't keep Devin's page reads: {error}"),
             }
         }
         answer
@@ -221,10 +228,16 @@ fn oldest_first(mut prs: Vec<String>) -> Vec<String> {
     prs
 }
 
+/// Where the page reads are kept: `<cache>/devin-pages.json`.
+fn pages_file() -> crate::Result<std::path::PathBuf> {
+    Ok(state::cache()?.join(state::DEVIN_PAGES))
+}
+
 /// Each session's last read of its page in Chrome: `{"<session>": {"at", "prs" | "problem"}}`.
-fn page_reads(state: &Path) -> BTreeMap<String, Value> {
-    std::fs::read_to_string(state.join(state::DEVIN_PAGES))
+fn page_reads() -> BTreeMap<String, Value> {
+    pages_file()
         .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }

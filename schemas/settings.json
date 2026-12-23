@@ -14,7 +14,7 @@
     },
     "workspace_url": {
       "title": "Slack workspace",
-      "description": "The address of the Slack workspace your Slack session in the Keychain belongs to, such as https://example.slack.com. Rotom reads no Slack until you set it.",
+      "description": "The address of the Slack workspace your Slack session in the Keychain (on Linux, Rotom's secret files) belongs to, such as https://example.slack.com. Rotom reads no Slack until you set it.",
       "type": "string",
       "pattern": "^(https://[a-z0-9-]+(\\.enterprise)?\\.slack\\.com/?)?$",
       "default": ""
@@ -28,7 +28,7 @@
     },
     "devin_org": {
       "title": "Devin organization",
-      "description": "The ID of the Devin organization your Devin API token belongs to, such as org-abc123, which Rotom asks for the pull request a Devin session opened. Empty until you set it; to put the token in the Keychain, copy it and run `printf 'add-generic-password -U -s rotom -a devin-token -w \"%s\"\\n' \"$(pbpaste)\" | security -i`.",
+      "description": "The ID of the Devin organization your Devin API token belongs to, such as org-abc123, which Rotom asks for the pull request a Devin session opened. Empty until you set it; to put the token in the Keychain, copy it and run `printf 'add-generic-password -U -s rotom -a devin-token -w \"%s\"\\n' \"$(pbpaste)\" | security -i`; on Linux, write it to the file secrets/devin-token in Rotom's state folder, readable by Rotom's user alone (mode 600).",
       "type": "string",
       "pattern": "^(org-[A-Za-z0-9_-]+)?$",
       "default": ""

@@ -379,6 +379,25 @@ fn open_hands_the_link_to_open_and_refuses_one_off_the_workspace() {
         "{stderr}"
     );
     assert!(!opened.exists());
+
+    // On Linux there is no app to hand a link to: Open refuses, naming the link.
+    task["permalink"] = link.as_str().into();
+    fs::write(&file, task.to_string()).unwrap();
+    let out = rotom
+        .command(&["open", "--item", &ping])
+        .env("ROTOM_TEST_PLATFORM", "linux")
+        .output_locked()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "Open hands the message to macOS's open command, and Rotom runs on Linux here; the \
+             message is at {link}"
+        )),
+        "{stderr}"
+    );
+    assert!(!opened.exists());
 }
 
 #[test]

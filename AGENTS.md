@@ -31,7 +31,8 @@ rewrites it, and `cargo test` fails while it is stale.
 - `src/poll.rs`, `src/rules.rs`, `src/devin.rs`: a poll's link swaps and pings, the swap rule, and
   the lookup of a Devin session's pull request (Devin's API, then `gh`, then the session's page in
   Rotom's Chrome, `src/cua_steps.rs`).
-- `src/slack/`: Slack's Web API with the browser session from the Keychain (`src/secrets.rs`);
+- `src/slack/`: Slack's Web API with the browser session from the Keychain, or on Linux from
+  files in the state folder (`src/secrets.rs`);
   only `slack/write.rs` changes Slack, and only `send` calls it.
 - `src/judge.rs`, `src/draft.rs`, `src/agent.rs`: the AI that suggests which pings need a reply
   and drafts replies, one eevee run each, with no tools.
@@ -43,9 +44,20 @@ rewrites it, and `cargo test` fails while it is stale.
 - `src/status.rs`, `src/page.rs`, `src/page_types.rs`: what Prompting Time's row and Rotom's page
   read. `src/settings.rs`: `settings.toml`, checked against `schemas/settings.json`.
 - `src/child.rs`: runs `gh`, `open`, and `cua-driver` with a time limit.
+- `src/platform.rs`: whether Rotom runs on a Mac. On Linux, such as Prompting Time's cloud
+  instance, it has no Keychain, `open`, or Cua Driver: Open, Sign in to Devin, Devin's pages in
+  Chrome, and requests refuse, saying why. `src/state.rs` also names the cache folder,
+  `$XDG_CACHE_HOME/rotom`, for what Rotom makes again (the AIs' model lists, Devin's page reads).
 - `tests/blackbox/`: the real binary against a throwaway `XDG_STATE_HOME` and `HOME`, with fake
   Slack and Devin APIs on 127.0.0.1 and stand-ins on `PATH` for the agent CLIs (eevee's), `gh`,
   `open`, and `cua-driver`; no test reads the Keychain or the real state folder.
+
+## Releases
+
+`scripts/build-release` builds `release/rotom-<version>-macos.tar.gz` (both Mac processors) and
+`release/rotom-<version>-linux-x86_64.tar.gz` (built in Docker, in Rust's Debian trixie image for
+`linux/amd64`, the Debian release of Prompting Time's server image), each with a `.sha256`. Each
+holds one folder with HEAD's files, the built page, and `libexec/rotom`, which `bin/rotom` runs.
 
 ## Shared code
 

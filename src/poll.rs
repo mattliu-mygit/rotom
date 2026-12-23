@@ -67,7 +67,10 @@ pub fn poll(state: &Path, settings: &Settings) -> Result<Report> {
     let started = Timestamp::now();
     let Some(slack) = Slack::from_keychain(settings)? else {
         signin::needed(state, &Why::Missing);
-        return Err("Rotom finds no Slack session in the Keychain".into());
+        return Err(format!(
+            "Rotom finds no Slack session in {}",
+            crate::secrets::kept_in()
+        ));
     };
     let mut report = Report {
         added: 0,
@@ -77,7 +80,10 @@ pub fn poll(state: &Path, settings: &Settings) -> Result<Report> {
     match link_swap(state, settings, &slack, started) {
         Ok(added) => report.added += added,
         Err(slack::Error::SignedOut(error)) => {
-            let reason = format!("Slack refused the session in the Keychain ({error})");
+            let reason = format!(
+                "Slack refused the session in {} ({error})",
+                crate::secrets::kept_in()
+            );
             signin::needed(state, &Why::Refused(error));
             return Err(reason);
         }
@@ -200,7 +206,8 @@ fn pings(
             Err((added, slack::Error::SignedOut(error))) => {
                 report.added += added;
                 report.problems.push(format!(
-                    "Slack refused the session in the Keychain ({error})"
+                    "Slack refused the session in {} ({error})",
+                    crate::secrets::kept_in()
                 ));
                 signin::needed(state, &Why::Refused(error));
                 // The sign-in blocker says it; the other view would be refused too.

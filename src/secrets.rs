@@ -1,14 +1,20 @@
-//! The secrets Rotom reads: generic passwords in the macOS Keychain under the service `rotom`,
-//! which Matt copies in by hand with `security add-generic-password -U -s rotom -a <account> -w`
-//! (which prompts for the value, so it never sits on a command line). Rotom reads them in-process
-//! through Security.framework and never writes them to a file, an argument, or a log.
+//! The secrets Rotom reads, by account: on a Mac, generic passwords in the macOS Keychain under
+//! the service `rotom`, which Matt copies in by hand with
+//! `security add-generic-password -U -s rotom -a <account> -w` (which prompts for the value, so it
+//! never sits on a command line), read in-process through Security.framework. Off macOS, such as
+//! on Prompting Time's cloud instance, there is no Keychain: each secret is the file
+//! `<state>/secrets/<account>`, which only Rotom's user may read (mode 600). Rotom never writes a
+//! secret to a file, an argument, or a log.
 //!
 //! Tests can't use the Keychain, so a debug build reads `ROTOM_TEST_SECRETS`, the path of a JSON
-//! object from account to value, instead whenever it is set; a release build ignores it. Off macOS
-//! there is no Keychain, so Rotom builds there (for its tests, which review sandboxes run on Linux)
-//! with a stand-in that says secrets need macOS.
+//! object from account to value, instead whenever it is set; a release build ignores it.
 
-use crate::Result;
+use std::fs;
+use std::io::{ErrorKind, Read};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::PathBuf;
+
+use crate::{Result, platform, state};
 
 const SERVICE: &str = "rotom";
 /// The Slack session's token, `xoxc-…`, from Slack's web app.
@@ -28,13 +34,82 @@ pub fn add_command(account: &str) -> String {
     )
 }
 
-/// The secret `account` holds, or None when the Keychain has no such item or it is empty.
+/// Where the secrets are, for a message: `the Keychain`, or the folder of secret files.
+pub fn kept_in() -> String {
+    if platform::mac() {
+        return "the Keychain".into();
+    }
+    match folder() {
+        Ok(folder) => folder.display().to_string(),
+        Err(_) => "Rotom's secrets folder".into(),
+    }
+}
+
+/// How to put `what`, the value of `account`, where Rotom reads it: on a Mac, copy it and run the
+/// command that copies the clipboard into the Keychain; elsewhere, write it to its file.
+pub fn how_to_add(account: &str, what: &str) -> String {
+    if platform::mac() {
+        return format!("copy {what} and run `{}`", add_command(account));
+    }
+    let file = folder().map_or_else(|_| PathBuf::from(account), |folder| folder.join(account));
+    format!(
+        "write {what} to the file {}, which Rotom's user alone may read (mode 600)",
+        file.display()
+    )
+}
+
+/// The secret `account` holds, or None when the Keychain, or its file, has no such item or it is
+/// empty.
 pub fn read(account: &str) -> Result<Option<String>> {
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("ROTOM_TEST_SECRETS") {
         return test_secret(std::path::Path::new(&path), account);
     }
-    keychain(account)
+    if platform::mac() {
+        keychain(account)
+    } else {
+        file(account)
+    }
+}
+
+/// The folder of secret files off macOS: `<state>/secrets`.
+fn folder() -> Result<PathBuf> {
+    Ok(state::dir()?.join(state::SECRETS))
+}
+
+/// `account`'s file in [`folder`]: None when it is missing or empty. A file another user may read
+/// or write, or anything but a regular file, such as a link, is refused rather than read.
+fn file(account: &str) -> Result<Option<String>> {
+    let path = folder()?.join(account);
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("can't read {}: {error}", path.display())),
+    };
+    if !meta.file_type().is_file() {
+        return Err(format!("{} is not a regular file", path.display()));
+    }
+    if meta.permissions().mode() & 0o077 != 0 {
+        return Err(format!(
+            "{} is open to other users, so Rotom won't read it; run chmod 600 on it",
+            path.display()
+        ));
+    }
+    // The file opened is the one checked above, not a link put in its place since.
+    let mut text = String::new();
+    let mut opened =
+        fs::File::open(&path).map_err(|error| format!("can't read {}: {error}", path.display()))?;
+    let same = opened
+        .metadata()
+        .is_ok_and(|now| (now.dev(), now.ino()) == (meta.dev(), meta.ino()));
+    if !same {
+        return Err(format!("{} changed while Rotom read it", path.display()));
+    }
+    opened
+        .read_to_string(&mut text)
+        .map_err(|error| format!("can't read {}: {error}", path.display()))?;
+    let text = text.trim();
+    Ok((!text.is_empty()).then(|| text.to_owned()))
 }
 
 #[cfg(target_os = "macos")]
@@ -55,8 +130,8 @@ fn keychain(account: &str) -> Result<Option<String>> {
     }
 }
 
-/// Off macOS there is no Keychain to read: every secret is an error, never a missing one, so a
-/// Slack or Devin call says why instead of asking Matt to add a secret he already added.
+/// A build for another system has no Keychain to read, which only a debug build that
+/// `ROTOM_TEST_PLATFORM` calls a Mac asks for: every secret is an error, never a missing one.
 #[cfg(not(target_os = "macos"))]
 fn keychain(account: &str) -> Result<Option<String>> {
     Err(format!(
@@ -67,9 +142,9 @@ fn keychain(account: &str) -> Result<Option<String>> {
 /// `account`'s value in the JSON file at `path`; a missing file holds no secrets.
 #[cfg(debug_assertions)]
 fn test_secret(path: &std::path::Path, account: &str) -> Result<Option<String>> {
-    let text = match std::fs::read_to_string(path) {
+    let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("can't read {}: {error}", path.display())),
     };
     let secrets: serde_json::Value = serde_json::from_str(&text)

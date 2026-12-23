@@ -19,6 +19,9 @@
 //! Rotom stops it with `cua-driver stop --socket`. Rotom never names the shared daemon's socket
 //! (`~/Library/Caches/cua-driver/cua-driver.sock`), which other tools use.
 //!
+//! Cua Driver is a macOS app, so off macOS, as on Prompting Time's cloud instance, no daemon
+//! starts ([`unavailable`]), and what needs one says why.
+//!
 //! One process at a time uses each daemon: it holds the place's lock, so a poll and Sign in to
 //! Devin never stop each other's daemon as a stale one. A daemon still answering on a place's
 //! socket when its lock is free was left by a Rotom that was killed, and is stopped before the
@@ -33,7 +36,7 @@ use std::time::{Duration, Instant};
 use eevee_os::signals;
 use serde_json::Value;
 
-use crate::{Result, child, devin_host, state};
+use crate::{Result, child, devin_host, platform, state};
 
 /// The app Rotom launches; a debug build takes `ROTOM_TEST_CUA_APP` instead, so tests never
 /// launch it.
@@ -143,6 +146,14 @@ const CALL_LIMIT: Duration = Duration::from_secs(60);
 /// Time leaves between SIGTERM and SIGKILL.
 const CLEANUP_LIMIT: Duration = Duration::from_secs(2);
 
+/// Why no daemon can start here, or None on a Mac.
+pub fn unavailable() -> Option<&'static str> {
+    (!platform::mac()).then_some(
+        "Cua Driver, which Rotom drives Chrome and Slack with, is a macOS app, and Rotom runs on \
+         Linux here",
+    )
+}
+
 /// Why Rotom couldn't start a daemon.
 pub enum StartError {
     /// Another Rotom process holds the daemon: a poll's or a Reply's Devin lookup, or Sign in to Devin.
@@ -176,6 +187,9 @@ impl Daemon {
         manifest_text: &str,
     ) -> std::result::Result<Daemon, StartError> {
         let failed = StartError::Failed;
+        if let Some(why) = unavailable() {
+            return Err(failed(why.into()));
+        }
         fs::create_dir_all(state)
             .map_err(|error| failed(format!("can't make {}: {error}", state.display())))?;
         let lock_path = state.join(place.lock);

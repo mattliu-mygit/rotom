@@ -1,7 +1,7 @@
 //! `sign-in`, and the "Sign in to Slack" blocker.
 //!
-//! Rotom has no login window: Matt copies his Slack browser session into the Keychain by hand (the
-//! `xoxc-` token and the `d` cookie, `secrets.rs`). `sign-in` checks that session with Slack's
+//! Rotom has no login window: Matt copies his Slack browser session into the Keychain by hand, or
+//! off macOS into Rotom's secret files (the `xoxc-` token and the `d` cookie, `secrets.rs`). `sign-in` checks that session with Slack's
 //! `auth.test` and says who it belongs to. When a poll finds no session, or Slack refuses it,
 //! Rotom writes `<state>/slack-sign-in`, which `status` shows as a blocker whose action is
 //! `sign-in`; a poll or `sign-in` that Slack accepts removes it.
@@ -17,31 +17,40 @@ use crate::{Result, secrets, settings, state};
 
 /// Why Slack needs Matt to sign in again.
 pub enum Why {
-    /// The Keychain has no token or no cookie.
+    /// The Keychain, or the secret files, hold no token or no cookie.
     Missing,
     /// Slack refused the session, with Slack's error, such as `invalid_auth`.
     Refused(String),
 }
 
-/// How Matt copies a session into the Keychain.
+/// How Matt copies a session into the Keychain, or the secret files.
 fn how_to_copy() -> String {
+    let token = secrets::how_to_add(secrets::SLACK_TOKEN, "the xoxc- token");
+    let mut first = token.chars();
+    let token: String = first
+        .next()
+        .map(|c| c.to_ascii_uppercase())
+        .into_iter()
+        .chain(first)
+        .collect();
     format!(
         "Sign in to Slack in Safari or Firefox, not Chrome or Edge: those tie the session to the \
-         browser, so Slack refuses a copy of it (dbsc_cookie_invalid). Copy the xoxc- token and run \
-         `{}`, then copy the d cookie (xoxd-…) and run `{}`. Then run Sign in to Slack.",
-        secrets::add_command(secrets::SLACK_TOKEN),
-        secrets::add_command(secrets::SLACK_COOKIE)
+         browser, so Slack refuses a copy of it (dbsc_cookie_invalid). {token}, then {}. Then run \
+         Sign in to Slack.",
+        secrets::how_to_add(secrets::SLACK_COOKIE, "the d cookie (xoxd-…)")
     )
 }
 
 fn words(why: &Why) -> String {
     match why {
         Why::Missing => format!(
-            "Sign in to Slack: Rotom finds no Slack session in the Keychain. {}",
+            "Sign in to Slack: Rotom finds no Slack session in {}. {}",
+            secrets::kept_in(),
             how_to_copy()
         ),
         Why::Refused(error) => format!(
-            "Slack sign-in expired: Slack refused the session in the Keychain ({error}). {}",
+            "Slack sign-in expired: Slack refused the session in {} ({error}). {}",
+            secrets::kept_in(),
             how_to_copy()
         ),
     }
@@ -81,7 +90,7 @@ pub fn blocker(state: &Path) -> Option<Blocker> {
     })
 }
 
-/// `sign-in`: checks the session in the Keychain with `auth.test` and says who it is signed in as,
+/// `sign-in`: checks the session in the Keychain, or the secret files, with `auth.test` and says who it is signed in as,
 /// or refuses with how to copy one in.
 pub fn sign_in() -> Result<()> {
     let state = state::dir()?;

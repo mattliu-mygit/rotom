@@ -61,9 +61,10 @@ pub fn send(id: &str, mode: &Mode) -> Result<(), Error> {
     let settings = settings::load(&state)?;
     let Some(slack) = Slack::from_keychain(&settings)? else {
         signin::needed(&state, &signin::Why::Missing);
-        return Err(Error::Refused(
-            "Rotom finds no Slack session in the Keychain; see the Sign in to Slack blocker".into(),
-        ));
+        return Err(Error::Refused(format!(
+            "Rotom finds no Slack session in {}; see the Sign in to Slack blocker",
+            crate::secrets::kept_in()
+        )));
     };
     let outgoing = match task.kind {
         Kind::LinkSwap => Outgoing::Edit(new_text(&state, &slack, &task)?),

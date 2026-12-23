@@ -29,12 +29,12 @@ tempfile = "3"
 ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
 # native-tls is macOS's own TLS (Security.framework), which trusts the system trust store, where
 # a corporate TLS proxy's CA may be installed; rustls with webpki roots refuses such a proxy. On
-# Linux, where only the tests run, it is OpenSSL, so a build there needs OpenSSL's headers.
+# Linux it is OpenSSL with the system's trust store, so a build there needs OpenSSL's headers and
+# the machine that runs it libssl3, which Prompting Time's server image (Debian trixie) has.
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 
 # The Keychain, where Matt keeps the Slack session and the Devin token; read in-process, so no
-# secret is ever on a command line. macOS only: elsewhere (the Linux sandboxes reviews run tests in)
-# secrets.rs reads only the tests' file.
+# secret is ever on a command line. macOS only: on Linux secrets.rs reads files in the state folder.
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 

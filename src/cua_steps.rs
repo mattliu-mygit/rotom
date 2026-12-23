@@ -296,7 +296,9 @@ pub fn sign_in() -> Result<()> {
         }
     }
     // The next poll reads the pages that were signed out again, rather than an hour later.
-    let _ = std::fs::remove_file(state.join(state::DEVIN_PAGES));
+    if let Ok(cache) = state::cache() {
+        let _ = std::fs::remove_file(cache.join(state::DEVIN_PAGES));
+    }
     drop(browser);
     println!("Signed in to Devin in Rotom's Chrome; the next poll reads Devin's pages with it.");
     Ok(())

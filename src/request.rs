@@ -205,9 +205,9 @@ fn remember(state: &Path, choice: &Choice) -> Result<()> {
         .map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 
-/// The folder of the AIs' model lists: `<state>/choices`.
-pub fn lists(state: &Path) -> PathBuf {
-    state.join(state::CHOICES)
+/// The folder of the AIs' model lists, which eevee-chat makes again: `<cache>/choices`.
+pub fn lists() -> Result<PathBuf> {
+    Ok(state::cache()?.join(state::CHOICES))
 }
 
 /// Why a request can't start with `choice`, before eevee-chat's own refusal as its session opens:
@@ -235,8 +235,7 @@ pub fn choices(ai: &str, refresh: bool) -> Result<Choices> {
     let ai: Ai = ai
         .parse()
         .map_err(|error: eevee_chat::Error| error.to_string())?;
-    let state = state::dir()?;
-    actions::choices(&lists(&state), ai, refresh).map_err(|error| error.to_string())
+    actions::choices(&lists()?, ai, refresh).map_err(|error| error.to_string())
 }
 
 /// `request-choose <choice>`, the choice as JSON such as `{"ai": "devin", "model":
@@ -253,7 +252,7 @@ pub fn choose(choice: &str) -> Result<Choice> {
     if let Some(why) = unrunnable(&choice) {
         return Err(format!("nothing chosen: {why}"));
     }
-    let list = eevee_chat::choices::cached(choice.ai, &lists(&state));
+    let list = eevee_chat::choices::cached(choice.ai, &lists()?);
     if let Some(why) = list.and_then(|list| choice.unoffered(&list)) {
         return Err(format!("nothing chosen: {why}"));
     }
@@ -319,6 +318,9 @@ pub fn context(text: &str) -> String {
 /// `request <text>`: hands Matt's request to the running Rotom, which starts the agent, and returns
 /// once it took it.
 pub fn start(text: &str) -> Result<()> {
+    if let Some(why) = cua::unavailable() {
+        return Err(format!("Rotom can't run requests here: {why}"));
+    }
     let state = state::dir()?;
     let text = text.trim();
     if text.is_empty() {

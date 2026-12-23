@@ -7,6 +7,7 @@ mod fake_devin;
 mod fake_http;
 mod fake_slack;
 mod link_swap;
+mod linux;
 mod manifest;
 mod page;
 mod pings;

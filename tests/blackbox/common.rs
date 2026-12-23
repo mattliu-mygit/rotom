@@ -1,5 +1,5 @@
-//! A throwaway Rotom: a temporary folder for `XDG_STATE_HOME` and `HOME`, so no test reads or
-//! writes the real state folder, and `rotom run` copies that tests start and stop. Its secrets come
+//! A throwaway Rotom: a temporary folder for `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `HOME`, so no
+//! test reads or writes the real state or cache folder, and `rotom run` copies that tests start and stop. Its secrets come
 //! from `<root>/secrets.json` (`ROTOM_TEST_SECRETS`), never the Keychain, and its Slack and Devin
 //! APIs are fakes on 127.0.0.1, or a closed port when a test sets none. Its `PATH` starts with
 //! `<root>/bin`, which holds stand-ins for the agent CLIs (`claude`, `devin`, `codex`), so no
@@ -16,6 +16,10 @@
 //! `<root>/fake-gh/<session>.json`, else `[]`. A debug build of Rotom takes its CuaDriver.app path
 //! from `ROTOM_TEST_CUA_APP`, here a path that doesn't exist, and its wait between looks at Chrome
 //! from `ROTOM_TEST_CUA_TICK_MS`.
+//!
+//! Rotom runs as on a Mac (`ROTOM_TEST_PLATFORM=macos`), whatever system runs the tests, unless a
+//! test asks for Linux (`Rotom::on_linux`): then it reads its secrets from its files in
+//! `<root>/rotom/secrets`, not `ROTOM_TEST_SECRETS`, and has no Cua or `open`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -34,8 +38,12 @@ pub struct Rotom {
     pub root: PathBuf,
     /// `<root>/rotom`, the state folder.
     pub state: PathBuf,
+    /// `<root>/cache/rotom`, the cache folder.
+    pub cache: PathBuf,
     slack_url: String,
     devin_url: String,
+    /// `macos`, or `linux` after `on_linux`.
+    platform: &'static str,
 }
 
 /// A port nothing listens on, so a call that reaches it fails at once.
@@ -50,10 +58,18 @@ impl Rotom {
         Rotom {
             _folder: folder,
             state: root.join("rotom"),
+            cache: root.join("cache/rotom"),
             root,
             slack_url: NOWHERE.into(),
             devin_url: NOWHERE.into(),
+            platform: "macos",
         }
+    }
+
+    /// This Rotom as on Linux, such as Prompting Time's cloud instance.
+    pub fn on_linux(mut self) -> Rotom {
+        self.platform = "linux";
+        self
     }
 
     /// This Rotom with its Slack and Devin APIs at `slack_url` and `devin_url`.
@@ -82,7 +98,9 @@ impl Rotom {
         command
             .args(args)
             .env("XDG_STATE_HOME", &self.root)
+            .env("XDG_CACHE_HOME", self.root.join("cache"))
             .env("HOME", self.root.join("home"))
+            .env("ROTOM_TEST_PLATFORM", self.platform)
             .env_remove("PROMPTING_TIME_PROGRESS")
             // Set when an agent in an eevee chat runs these tests; `as_agent` sets it.
             .env_remove(AGENT_VAR)
@@ -93,6 +111,9 @@ impl Rotom {
             .env("ROTOM_TEST_CUA_TICK_MS", "5")
             .env("PATH", self.path())
             .stdin(Stdio::null());
+        if self.platform == "linux" {
+            command.env_remove("ROTOM_TEST_SECRETS");
+        }
         command
     }
 

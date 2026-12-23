@@ -16,6 +16,7 @@ mod log;
 mod mark;
 mod page;
 mod page_types;
+mod platform;
 mod poll;
 mod request;
 mod rules;

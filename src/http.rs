@@ -4,6 +4,7 @@
 //! the system trust store. Behind a corporate TLS-inspecting proxy, the proxy re-signs HTTPS for
 //! hosts such as `example.slack.com` with a CA installed in that store, and a client with its own
 //! root list, such as rustls with webpki roots, refuses those certificates.
+//! On Linux native-tls is OpenSSL, with the system's trust store too.
 
 use std::time::Duration;
 

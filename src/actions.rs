@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use serde_json::json;
 
 use crate::tasks::{self, Kind, State};
-use crate::{Result, log, settings, state};
+use crate::{Result, log, platform, settings, state};
 
 /// `skip --item <id>`: moves a ready or failed task, or an open ping, to Done as skipped, so its
 /// row leaves Needs you or Pings, also when a newer message arrives in a skipped thread or DM.
@@ -58,7 +58,8 @@ pub fn done(id: &str) -> Result<()> {
 
 /// `open --item <id>`: opens the task's message with macOS's `open`, which hands a Slack link to
 /// the Slack app or the browser. It opens only a link on the workspace's own address,
-/// `<workspace_url>/archives/…`, since a task's link comes from Slack's answers.
+/// `<workspace_url>/archives/…`, since a task's link comes from Slack's answers. Off macOS, as on
+/// Prompting Time's cloud instance, there is no app to hand it to, so it refuses, naming the link.
 pub fn open(id: &str) -> Result<()> {
     let state = state::dir()?;
     let task = tasks::read(&state, id)?;
@@ -67,6 +68,13 @@ pub fn open(id: &str) -> Result<()> {
         return Err(format!(
             "Rotom opens only links to messages on {}, and task {id}'s link is {:?}",
             settings.workspace_url, task.permalink
+        ));
+    }
+    if !platform::mac() {
+        return Err(format!(
+            "Open hands the message to macOS's open command, and Rotom runs on Linux here; the \
+             message is at {}",
+            task.permalink
         ));
     }
     let status = Command::new("open")

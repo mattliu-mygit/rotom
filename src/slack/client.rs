@@ -32,7 +32,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Error::SignedOut(error) => {
-                write!(f, "Slack refused the session in the Keychain ({error})")
+                let kept_in = secrets::kept_in();
+                write!(f, "Slack refused the session in {kept_in} ({error})")
             }
             Error::Failed(reason) => f.write_str(reason),
         }

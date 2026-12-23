@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Builds Rotom's release archives, which Prompting Time installs, pinned by their SHA-256, so the
+# machine that runs Rotom needs neither Rust nor Node:
+#
+#   scripts/build-release [<tag>]
+#
+# It writes, where <version> is prompting-time-plugin.json's, with a .sha256 beside each, as
+# shasum -a 256 prints it:
+#
+# - release/rotom-<version>-macos.tar.gz, for a Mac: libexec/rotom built for both Mac processors.
+# - release/rotom-<version>-linux-x86_64.tar.gz, for Linux on x86_64, such as Prompting Time's cloud
+#   instance: libexec/rotom built in Docker, in Rust's Debian trixie image for linux/amd64, the
+#   Debian release Prompting Time's server image runs, so the binary links against the same glibc
+#   and OpenSSL (libssl3) it has. On Apple silicon Docker runs that image emulated, which is slow
+#   but needs no cross linker or cross OpenSSL. The container fetches the crates Cargo.lock pins
+#   into target/linux-x86_64/cargo-home, kept for the next build. (cargo vendor would spare it the
+#   network, but prompting-time-plugin includes schemas from outside its crate's folder, which a
+#   vendored copy lacks.)
+#
+# Each archive holds one folder, rotom-<version>/: the files HEAD tracks, as git archive writes
+# them, libexec/rotom, which bin/rotom, the manifest's start command and every action's, runs on
+# either system, and page/dist, which npm ci and npm run build make from page/. page/ must have no
+# changes git sees, so the built page is HEAD's. With a tag, the tag must be v<version>.
+set -euo pipefail
+
+# The Rust image the Linux binary is built in: the Rust release this repository builds with, on
+# Debian trixie, as Prompting Time's server image (node:24-trixie-slim) is.
+linux_image="rust:1.99.0-trixie"
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+version="$(jq -r .version prompting-time-plugin.json)"
+entry="$(jq -r .page.entry prompting-time-plugin.json)"
+if (($# > 0)) && [[ "$1" != "v$version" ]]; then
+  echo "build-release: the tag $1 is not v$version, the version in prompting-time-plugin.json" >&2
+  exit 1
+fi
+if [[ -n "$(git status --porcelain -- page)" ]]; then
+  echo "build-release: page/ has changes git sees, and the archives hold HEAD's page; commit or stash them" >&2
+  exit 1
+fi
+command -v docker > /dev/null || {
+  echo "build-release: the Linux build runs in Docker, which isn't on PATH" >&2
+  exit 1
+}
+
+(cd page && npm ci --no-audit --no-fund && npm run build)
+[[ -f "$entry" ]] || { echo "build-release: the build left no $entry, the page prompting-time-plugin.json names" >&2; exit 1; }
+
+# One Mac binary for both processors: Apple silicon and Intel builds joined with lipo.
+for target in aarch64-apple-darwin x86_64-apple-darwin; do
+  cargo build --release --locked --target "$target"
+done
+
+# The Linux binary, in the container, with the checkout at /src.
+docker run --rm --platform linux/amd64 \
+  --volume "$root:/src" --workdir /src \
+  --env CARGO_HOME=/src/target/linux-x86_64/cargo-home \
+  "$linux_image" \
+  sh -c 'cargo build --release --locked --target-dir target/linux-x86_64 \
+         && target/linux-x86_64/release/rotom --help > /dev/null'
+
+name="rotom-$version"
+# The traps come before the stage folder, so no signal leaves it behind.
+stage=""
+trap 'rm -rf "$stage"' EXIT
+trap 'exit 130' INT TERM HUP
+stage="$(trap '' INT TERM HUP; mktemp -d)"
+mkdir -p release
+
+# pack <platform> <command that writes the binary to its argument>
+pack() {
+  local platform="$1" folder="$stage/$1/$name"
+  mkdir -p "$stage/$platform"
+  git archive --format=tar --prefix="$name/" HEAD | tar -x -C "$stage/$platform"
+  cp -R page/dist "$folder/page/dist"
+  mkdir -p "$folder/libexec"
+  "${@:2}" "$folder/libexec/rotom"
+  chmod 755 "$folder/libexec/rotom"
+  local archive="$name-$platform.tar.gz"
+  # COPYFILE_DISABLE keeps macOS's tar from adding ._ files for extended attributes.
+  COPYFILE_DISABLE=1 tar -czf "release/$archive" -C "$stage/$platform" "$name"
+  (cd release && shasum -a 256 "$archive" > "$archive.sha256")
+  echo "release/$archive"
+  echo "release/$archive.sha256"
+}
+
+mac_binary() {
+  lipo -create -output "$1" target/aarch64-apple-darwin/release/rotom \
+    target/x86_64-apple-darwin/release/rotom
+  lipo -info "$1" >&2
+  "$1" --help > /dev/null
+}
+linux_binary() {
+  cp target/linux-x86_64/release/rotom "$1"
+  file "$1" >&2
+}
+
+pack macos mac_binary
+pack linux-x86_64 linux_binary

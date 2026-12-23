@@ -366,7 +366,7 @@ fn devins_unauthorized_page_fails_pointing_at_sign_in_and_is_read_again_only_aft
     );
 
     // An hour later it reads the page again.
-    let path = rotom.state.join("devin-pages.json");
+    let path = rotom.cache.join("devin-pages.json");
     let mut pages: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     let earlier = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(61);
     pages[SESSION]["at"] = earlier.to_string().into();
@@ -397,7 +397,7 @@ fn sigterm_during_a_chrome_step_closes_chrome_and_stops_the_daemon() {
     );
     assert!(!rotom.cua_running());
     // A read cut short says nothing about the page, so the next poll reads it.
-    assert!(!rotom.state.join("devin-pages.json").exists());
+    assert!(!rotom.cache.join("devin-pages.json").exists());
 }
 
 #[test]
@@ -415,8 +415,8 @@ fn a_stale_daemon_on_rotoms_socket_is_stopped_before_the_start() {
 #[test]
 fn devin_sign_in_waits_until_devins_page_is_signed_in() {
     let rotom = Rotom::new();
-    fs::create_dir_all(&rotom.state).unwrap();
-    fs::write(rotom.state.join("devin-pages.json"), "{}").unwrap();
+    fs::create_dir_all(&rotom.cache).unwrap();
+    fs::write(rotom.cache.join("devin-pages.json"), "{}").unwrap();
     // On Google's sign-in page Cua refuses to read; then Devin's login page; then signed in.
     rotom.cua_answer(
         "get_browser_state.semantic.0",
@@ -451,7 +451,7 @@ fn devin_sign_in_waits_until_devins_page_is_signed_in() {
     );
     assert_eq!(steps[steps.len() - 2..], ["end_session", "stop"]);
     assert!(!rotom.cua_running());
-    assert!(!rotom.state.join("devin-pages.json").exists());
+    assert!(!rotom.cache.join("devin-pages.json").exists());
 }
 
 #[test]
@@ -608,8 +608,8 @@ fn devin_sign_in_fails_at_once_when_matt_closed_its_chrome_window() {
 #[test]
 fn devin_sign_in_closed_right_after_a_signed_in_look_counts_as_signed_in() {
     let rotom = Rotom::new();
-    fs::create_dir_all(&rotom.state).unwrap();
-    fs::write(rotom.state.join("devin-pages.json"), "{}").unwrap();
+    fs::create_dir_all(&rotom.cache).unwrap();
+    fs::write(rotom.cache.join("devin-pages.json"), "{}").unwrap();
     rotom.cua_answer(
         "get_browser_state.semantic.1",
         json!({"status": "refused", "refusal": {"code": "browser_wrong_target_refused"}}),
@@ -622,7 +622,7 @@ fn devin_sign_in_closed_right_after_a_signed_in_look_counts_as_signed_in() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(reads(&rotom).len(), 2);
-    assert!(!rotom.state.join("devin-pages.json").exists());
+    assert!(!rotom.cache.join("devin-pages.json").exists());
 }
 
 #[test]

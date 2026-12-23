@@ -158,7 +158,7 @@ impl Requests {
         let mut plan = plan(&choice, workdir, transcripts, server(&self.state))?;
         // With the AI's kept list, a model whose window is 1M tokens or more compacts at
         // eevee-chat's default size unless the request chose one.
-        plan.choices = Some(lists(&self.state));
+        plan.choices = Some(lists()?);
         Ok(plan)
     }
 
