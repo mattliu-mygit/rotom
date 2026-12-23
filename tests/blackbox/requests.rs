@@ -108,7 +108,18 @@ fn a_request_runs_claude_with_cua_on_rotoms_request_socket_and_stops_cua_when_it
     assert_eq!(shown["request"]["ai"], "Claude Code");
     assert_eq!(shown["chat"]["format"], 1);
     assert_eq!(answer(&rotom), "Hello.");
-    assert_eq!(kinds(&rotom), ["user", "assistant", "ended"]);
+    assert_eq!(
+        kinds(&rotom),
+        ["user", "note", "note", "assistant", "ended"]
+    );
+    // The notes say what started as the request's session opened.
+    assert_eq!(
+        texts(&rotom, "note"),
+        [
+            "Started Cua Driver for Chrome and Slack",
+            "Starting Claude Code"
+        ]
+    );
     let id = shown["request"]["id"].as_str().unwrap();
 
     // One session, with exactly one MCP server: Cua, on Rotom's socket for requests.

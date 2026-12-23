@@ -12,8 +12,8 @@ clap = { version = "4", features = ["derive"] }
 # Runs the AI judge and the reply drafts through the agent CLI the settings name, and requests
 # through eevee-chat, eevee's chat layer, from the same rev; bump both revs together to take a new
 # eevee.
-eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "d41e18c43493cd453bd0b0502a6f2d7f8ca1ac28" }
-eevee-chat = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "d41e18c43493cd453bd0b0502a6f2d7f8ca1ac28" }
+eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "9587da2dae94f30972a288ce06f7bbf05bc3c65f" }
+eevee-chat = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "9587da2dae94f30972a288ce06f7bbf05bc3c65f" }
 jiff = "1"
 jsonschema = { version = "0.65", default-features = false }
 libc = "0.2"
