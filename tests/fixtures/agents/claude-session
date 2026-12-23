@@ -8,6 +8,8 @@ message does depends on its text:
 
 - "approve": a Bash call, then a permission prompt for it (request-1); the turn ends with a
   message saying whether it was allowed, and the deny message when it wasn't.
+- "question": AskUserQuestion's permission prompt (request-2) asking one question; the turn ends
+  with a message naming the answer.
 - "slow": starts a message and holds its turn until interrupted.
 - anything else: the message "Hello." and a result.
 """
@@ -82,6 +84,27 @@ def turn(words):
                 acknowledge(message)
                 interrupted("aborted_streaming")
                 return
+    if "question" in words:
+        data = {"questions": [{"question": "Which color?", "header": "Color", "multiSelect": False,
+                               "options": [{"label": "BLUE", "description": "Blue"},
+                                           {"label": "GREEN", "description": "Green"}]}]}
+        emit({"type": "control_request", "request_id": "request-2", "request": {
+            "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": data,
+            "tool_use_id": "toolu-ask", "permission_suggestions": []}})
+        while True:
+            message = receive()
+            if is_interrupt(message):
+                acknowledge(message)
+                interrupted("aborted_tools")
+                return
+            if message.get("type") == "control_response" and \
+                    message["response"].get("request_id") == "request-2":
+                answer = message["response"]["response"]
+                break
+        chosen = answer.get("updatedInput", {}).get("answers", {}).get("Which color?", "nothing")
+        text("Chose " + chosen + ".", "msg-answered")
+        result(result="done")
+        return
     if "approve" in words:
         data = {"command": "make build"}
         assistant([{"type": "tool_use", "id": "toolu-make", "name": "Bash", "input": data}],

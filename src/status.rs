@@ -13,6 +13,8 @@ use jiff::tz::TimeZone;
 use prompting_time_plugin::run_lock;
 use prompting_time_plugin::status::{Agent, Blocker, Dot, Item, Status};
 
+use eevee_chat::format::Item as ChatItem;
+
 use crate::tasks::{self, Kind, Reason, State, Suggested, Task};
 use crate::{Result, settings, signin, state};
 
@@ -94,17 +96,25 @@ fn pings_blocker(state: &Path) -> Option<Blocker> {
 }
 
 /// The row of the request that runs now (`request.rs`): in Waiting on your answer while its agent
-/// waits on an approval, else in Working, with Stop.
+/// waits on an approval or a question, else in Working, with Stop.
 fn request_item(state: &Path) -> Option<Item> {
-    let request = crate::request::current(state)?;
-    let waiting = crate::approvals::waiting(state, &request.id);
+    let store = crate::request::store(state).ok()?;
+    let (chat, stored) = crate::request::running(state, &store)?;
+    let request = crate::request::summary(&chat, &stored);
     let asked = crate::request::short(&request.text);
-    let (group, dot, title, detail) = match waiting.first() {
-        Some(approval) => (
+    let waiting = stored.head.waiting.first().and_then(|waiting| {
+        stored.items.iter().find_map(|item| match item {
+            ChatItem::Approval { id, title, .. } if *id == waiting.id => Some(title.clone()),
+            ChatItem::Question { id, .. } if *id == waiting.id => Some("a question".into()),
+            _ => None,
+        })
+    });
+    let (group, dot, title, detail) = match waiting {
+        Some(asks) => (
             "approval",
             Dot::Attention,
             format!("Your request waits on your answer: \"{asked}\""),
-            Some(format!("{} asks: {}", request.ai, approval.title)),
+            Some(format!("{} asks: {asks}", request.ai)),
         ),
         None => (
             "working",
@@ -120,7 +130,7 @@ fn request_item(state: &Path) -> Option<Item> {
         detail,
         dot,
         project: None,
-        updated_at: request.updated_at.clone(),
+        updated_at: request.created_at.clone(),
         route: format!("/request/{}", request.id),
         actions: vec!["request-stop".into()],
     })

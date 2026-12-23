@@ -41,15 +41,13 @@ pub const CUA_REQUEST_MANIFEST: &str = "cua-request-manifest.yaml";
 pub const CUA_REQUEST_LOCK: &str = "cua-request.lock";
 /// Each Devin session's last read of its page in Chrome, as JSON (`devin.rs`).
 pub const DEVIN_PAGES: &str = "devin-pages.json";
-/// The requests confirm actions saved for Prompting Time to show, `requests/<action>-<id>.json`,
-/// and the folder of each request Matt gave an agent, `requests/request-<…>/` (`request.rs`).
+/// The requests confirm actions saved for Prompting Time to show, `requests/<action>-<id>.json`.
 pub const REQUESTS: &str = "requests";
-/// Written by `request` with the new request's ID; `rotom run` removes it and starts the request.
-pub const REQUEST_START: &str = "request-start";
-/// The ID of the request `rotom run` hosts now, present while one runs.
-pub const REQUEST_CURRENT: &str = "request-current";
-/// The approvals a request's agent waits on, `approvals/<request id>/` (`approvals.rs`).
-pub const APPROVALS: &str = "approvals";
+/// The chats of Matt's requests to an agent, one eevee-chat chat ID per line, oldest first
+/// (`request.rs`); the chats themselves live in eevee-chat's store, `chats/`.
+pub const REQUEST_CHATS: &str = "request-chats";
+/// The lock `request` holds while it checks that no request runs and starts one.
+pub const REQUEST_LOCK: &str = "request.lock";
 
 pub fn dir() -> crate::Result<PathBuf> {
     prompting_time_plugin::state_dir(NAME)

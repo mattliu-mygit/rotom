@@ -6,7 +6,7 @@
 //!   on the `devin_url` setting's origin alone (`lookup_manifest`), with only the browser tools
 //!   those steps call. Cua lets a manifest that
 //!   lists `browser.origins` use only `browser_*` tools.
-//! - `REQUEST`, for an agent session Matt starts with a request (`request_host.rs`): Chrome and
+//! - `REQUEST`, for an agent session Matt starts with a request (`chat.rs`): Chrome and
 //!   Slack desktop, with the desktop tools that read and act on their windows, and the browser
 //!   tools on an isolated profile (no origins list, so not Matt's own profile). Matt accepted that
 //!   an agent he starts this way can act in Chrome and Slack, posting included, without Prompting
@@ -149,6 +149,14 @@ pub enum StartError {
     Failed(String),
 }
 
+/// Whether a Rotom process holds the daemon at `place`, which it stops before it lets go.
+pub fn held(state: &Path, place: &Place) -> bool {
+    OpenOptions::new()
+        .write(true)
+        .open(state.join(place.lock))
+        .is_ok_and(|lock| matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)))
+}
+
 /// One of Rotom's running daemons, stopped when this drops.
 pub struct Daemon {
     what: &'static str,
@@ -238,16 +246,6 @@ impl Daemon {
             thread::sleep(tick());
         }
         Ok(daemon)
-    }
-
-    /// The socket the daemon answers on, which `cua-driver mcp --socket` takes.
-    pub fn socket(&self) -> &Path {
-        &self.socket
-    }
-
-    /// The `cua-driver` Rotom runs: from `PATH`, else the one inside the app.
-    pub fn driver(&self) -> &Path {
-        &self.driver
     }
 
     /// Calls `tool` with `args` and returns its JSON answer, a refusal included. The call is
@@ -352,7 +350,7 @@ fn app() -> PathBuf {
 }
 
 /// `cua-driver` from `PATH`, else the one inside the app.
-fn driver() -> PathBuf {
+pub fn driver() -> PathBuf {
     std::env::var_os("PATH")
         .into_iter()
         .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())

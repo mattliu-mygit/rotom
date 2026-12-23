@@ -103,135 +103,48 @@ pub struct LogEntry {
     pub error: Option<String>,
 }
 
-/// `request-view`: a request Matt gave an agent, by default the newest, with what happened in it,
-/// the approvals it waits on, and the newest requests (`request.rs`).
+/// `request-view`: a request Matt gave an agent, by default the newest, as its chat, and the
+/// newest requests (`request.rs`).
 #[derive(Serialize, TS)]
 pub struct RequestResponse {
     #[ts(type = "1")]
     pub format: u32,
     /// None before Matt's first request.
-    pub request: Option<AgentRequest>,
-    /// The request's events, oldest first.
-    pub events: Vec<RequestEvent>,
-    /// What the request's agent waits on Matt to answer, oldest first; empty once it ended.
-    pub approvals: Vec<ApprovalView>,
+    pub request: Option<RequestView>,
+    /// The request's chat in eevee-chat's format, which solid-ditto's AgentChat draws. Every text
+    /// in it but Matt's comes from the agent, which read web pages and Slack, so the page shows it
+    /// as text, never as HTML.
+    #[ts(type = "ChatState | null")]
+    pub chat: Option<eevee_chat::format::Chat>,
     /// The ID of the request that runs now, if one does; Rotom runs one at a time.
     pub running: Option<String>,
     /// The newest requests, newest first, at most 20.
-    pub requests: Vec<AgentRequest>,
+    pub requests: Vec<RequestView>,
 }
 
-/// A request, as `<state>/requests/<id>/request.json` holds it.
-#[derive(Clone, Serialize, Deserialize, TS)]
-pub struct AgentRequest {
-    /// Such as `request-20261219-101500-1a2b3c`.
+/// A request: its chat's ID, Matt's words, the AI that runs it, where it is, and when he asked.
+#[derive(Clone, Serialize, TS)]
+pub struct RequestView {
+    /// Its chat's ID, 32 hex digits.
     pub id: String,
-    /// Matt's words.
     pub text: String,
-    /// The AI that runs it, as the settings name it: `Claude Code` or `Devin`.
+    /// As the settings name it: `Claude Code` or `Devin`.
     pub ai: String,
     pub state: RequestState,
     /// RFC 3339.
     pub created_at: String,
-    pub updated_at: String,
-    pub ended_at: Option<String>,
-    /// Why it failed or stopped.
-    pub error: Option<String>,
-    /// The agent's last message, once it ended.
-    pub answer: Option<String>,
 }
 
-/// `queued` until `rotom run` takes it, `starting` while its Cua daemon and agent start, `running`,
-/// then `done`, `failed`, or `stopped` (by Matt, or with Rotom).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// `queued` until `rotom run` takes it, `running` (waiting on Matt's answer included), then
+/// `done`, `failed`, or `stopped` (by Matt, or with Rotom).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RequestState {
     Queued,
-    Starting,
     Running,
     Done,
     Failed,
     Stopped,
-}
-
-impl RequestState {
-    pub fn ended(self) -> bool {
-        matches!(
-            self,
-            RequestState::Done | RequestState::Failed | RequestState::Stopped
-        )
-    }
-}
-
-/// One line of a request's `events.jsonl`. Every text in it but Matt's comes from the agent, which
-/// read web pages and Slack, so the page shows it as text, never as HTML.
-#[derive(Clone, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum RequestEvent {
-    /// Matt's request, or guidance he gave with an answer.
-    Asked { at: String, text: String },
-    /// A message of the agent's, whole.
-    Message {
-        at: String,
-        id: String,
-        text: String,
-    },
-    /// A tool call; the same `id` repeats as its status changes, and the latest wins.
-    Step {
-        at: String,
-        id: String,
-        title: String,
-        #[ts(type = r#""pending" | "running" | "completed" | "failed""#)]
-        status: String,
-        detail: Option<String>,
-    },
-    /// The agent waits on Matt's answer to approval `id` (`approvals.rs`).
-    Approval {
-        at: String,
-        id: String,
-        title: String,
-        detail: Option<String>,
-    },
-    /// Matt answered approval `id`, which Rotom passed to the agent.
-    Answered {
-        at: String,
-        id: String,
-        answer: String,
-        guidance: Option<String>,
-    },
-    /// Something Rotom says about the request, such as that it started the agent.
-    Note { at: String, text: String },
-    /// The request ended.
-    Ended {
-        at: String,
-        state: RequestState,
-        error: Option<String>,
-    },
-}
-
-/// An approval the request's agent waits on (`approvals.rs`).
-#[derive(Serialize, TS)]
-pub struct ApprovalView {
-    /// 32 hex digits.
-    pub id: String,
-    /// The request's ID.
-    pub request: String,
-    /// What the agent asks to run.
-    pub title: String,
-    pub detail: Option<String>,
-    pub options: Vec<ApprovalOptionView>,
-    /// RFC 3339.
-    pub asked_at: String,
-}
-
-/// One answer an approval offers: `request-answer <request> <approval> <option_id>`.
-#[derive(Serialize, TS)]
-pub struct ApprovalOptionView {
-    pub option_id: String,
-    pub label: String,
-    /// The option of kind `reject_once` also takes guidance (`--guide`).
-    #[ts(type = r#""allow_once" | "allow_always" | "reject_once" | "reject_always""#)]
-    pub kind: String,
 }
 
 impl From<&Task> for TaskView {
@@ -275,7 +188,7 @@ impl From<&Task> for TaskView {
 }
 
 #[cfg(test)]
-const HEADER: &str = "// Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with\n// `npm run generate:types`.\n";
+const HEADER: &str = "// Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with\n// `npm run generate:types`.\n\nimport type { ChatState } from \"solid-ditto/chat\";\n";
 
 /// page/src/api.gen.ts as the types render now; only the test below uses it.
 #[cfg(test)]
@@ -296,11 +209,8 @@ fn render() -> String {
         Suggestion::decl(&config),
         crate::tasks::Suggested::decl(&config),
         RequestResponse::decl(&config),
-        AgentRequest::decl(&config),
+        RequestView::decl(&config),
         RequestState::decl(&config),
-        RequestEvent::decl(&config),
-        ApprovalView::decl(&config),
-        ApprovalOptionView::decl(&config),
     ];
     let mut out = HEADER.to_string();
     for declaration in declarations {

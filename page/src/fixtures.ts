@@ -1,4 +1,5 @@
-import type { AgentRequest, ApprovalView, LogEntry, LogResponse, RequestEvent, RequestResponse, TaskResponse, TasksResponse, TaskView } from "./api.gen";
+import type { ChatItem, ChatState } from "solid-ditto/chat";
+import type { LogEntry, LogResponse, RequestResponse, RequestView, TaskResponse, TasksResponse, TaskView } from "./api.gen";
 
 /** A task as `tasks` prints it, with its row. */
 export function taskView(task: Partial<TaskView> & Pick<TaskView, "id" | "row">): TaskView {
@@ -96,42 +97,39 @@ export const logOf = (entries: LogEntry[], total = entries.length): LogResponse 
 
 export const taskAnswer = (task: TaskView, history: LogEntry[] = []): TaskResponse => ({ format: 1, task, history });
 
-/** A request whose agent works and waits on an approval, as `request-view` prints it. */
-export function requestAnswer(request: Partial<AgentRequest> = {}, events: RequestEvent[] = [], approvals: ApprovalView[] = [], running: string | null = null): RequestResponse {
-  const shown: AgentRequest = {
-    id: "request-20261219-101500-1a2b3c",
+export const REQUEST_ID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+export const APPROVAL_ID = "0123456789abcdef0123456789abcdef";
+
+/** A request's chat as `request-view` prints it, its chat `chat`, running unless it says
+ * otherwise. */
+export function requestAnswer(chat: Partial<ChatState> = {}, request: Partial<RequestView> = {}): RequestResponse {
+  const shown: RequestView = {
+    id: REQUEST_ID,
     text: "Open the Devin session in my last ping and tell me its PR",
     ai: "Claude Code",
     state: "running",
     created_at: "2026-12-19T10:15:00Z",
-    updated_at: "2026-12-19T10:15:00Z",
-    ended_at: null,
-    error: null,
-    answer: null,
     ...request,
   };
-  return { format: 1, request: shown, events, approvals, running, requests: [shown] };
+  const state: ChatState = { format: 1, id: shown.id, status: "running", items: [], queue: [], queue_held: false, ...chat };
+  const running = shown.state === "running" || shown.state === "queued" ? shown.id : null;
+  return { format: 1, request: shown, chat: state, running, requests: [shown] };
 }
 
-export const APPROVAL_ID = "0123456789abcdef0123456789abcdef";
-
-export const workingEvents: RequestEvent[] = [
-  { type: "asked", at: "2026-12-19T10:15:00Z", text: "Open the Devin session in my last ping and tell me its PR" },
-  { type: "note", at: "2026-12-19T10:15:01Z", text: "Started Cua Driver for Chrome and Slack" },
-  { type: "step", at: "2026-12-19T10:15:02Z", id: "toolu-1", title: "mcp__cua__get_window_state", status: "running", detail: null },
-  { type: "message", at: "2026-12-19T10:15:03Z", id: "msg-1", text: 'The page says <img src="x" onerror="alert(1)"> <b>PR 7</b>' },
-  { type: "step", at: "2026-12-19T10:15:04Z", id: "toolu-1", title: "mcp__cua__get_window_state", status: "completed", detail: null },
-  { type: "approval", at: "2026-12-19T10:15:05Z", id: APPROVAL_ID, title: "gh pr view 7", detail: null },
+/** The agent read a page, whose text is untrusted, and asks to run a command. */
+export const workingItems: ChatItem[] = [
+  { kind: "user", id: "u1", text: "Open the Devin session in my last ping and tell me its PR", at: 1797675300000 },
+  { kind: "assistant", id: "a1", text: 'The page says <img src="x" onerror="alert(1)"> <b>PR 7</b>', streaming: false },
+  {
+    kind: "approval",
+    id: APPROVAL_ID,
+    title: "gh pr view 7",
+    detail: null,
+    options: [
+      { option_id: "allow", label: "Allow", kind: "allow_once" },
+      { option_id: "deny", label: "Deny", kind: "reject_once" },
+    ],
+    status: "waiting",
+    answer: null,
+  },
 ];
-
-export const waitingApproval: ApprovalView = {
-  id: APPROVAL_ID,
-  request: "request-20261219-101500-1a2b3c",
-  title: "gh pr view 7",
-  detail: null,
-  options: [
-    { option_id: "allow", label: "Allow", kind: "allow_once" },
-    { option_id: "deny", label: "Deny", kind: "reject_once" },
-  ],
-  asked_at: "2026-12-19T10:15:05Z",
-};

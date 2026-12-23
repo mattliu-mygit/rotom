@@ -204,18 +204,6 @@ h2 {
   min-block-size: 24rem;
 }
 
-/* The agent's words and Matt's, as text with their line breaks. */
-.r-chat-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.r-guide {
-  display: grid;
-  gap: var(--s-space-4);
-  inline-size: 100%;
-}
-
 .r-earlier {
   display: grid;
   gap: var(--s-space-4);

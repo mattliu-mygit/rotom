@@ -1,5 +1,5 @@
 //! `rotom run`, Prompting Time's start command, and `round`, which asks it to poll now. It also runs
-//! Matt's requests on a thread of their own (`request_host.rs`).
+//! Matt's requests on a thread of their own (`chat.rs`).
 //!
 //! `rotom run` holds `<state>/run.lock` and polls once when it starts, then `poll_minutes` after
 //! each poll, and at once when `round` writes `poll-now`. While `paused` exists it skips the
@@ -45,12 +45,12 @@ pub fn run() -> Result<()> {
         }
     };
     println!("{} running, state in {}", Timestamp::now(), state.display());
-    // Matt's requests run beside the polls (request_host.rs), and end with this loop.
+    // Matt's requests run beside the polls (chat.rs), and end with this loop.
     let requests = {
         let state = state.clone();
         thread::Builder::new()
             .name("requests".into())
-            .spawn(move || crate::request_host::serve(state))
+            .spawn(move || crate::chat::serve(state))
             .map_err(|error| format!("can't start the thread that runs requests: {error}"))?
     };
     let mut settings = settings::Settings::default();

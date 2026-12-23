@@ -1,164 +1,144 @@
 //! Requests: what Matt asks an agent to do in his words, from the box on Rotom's page. The agent
 //! (Claude Code or Devin, from the `ai` setting) drives Chrome and Slack desktop through Rotom's
-//! Cua daemon for requests (`cua::REQUEST`), as an MCP server; `request_host.rs` runs it inside
-//! `rotom run`, which Prompting Time keeps running and stops with SIGTERM when it quits, so the
-//! session outlives the action that started it and still ends with Rotom.
+//! Cua daemon for requests (`cua::REQUEST`). Each request is one chat in eevee-chat's store
+//! (`<state>/chats/`), which eevee-chat's host runs inside `rotom run` (`chat.rs`), so the session
+//! outlives the action that started it and still ends with Rotom. The actions are thin calls into
+//! eevee-chat:
 //!
-//! - `request <text>` writes `<state>/requests/<id>/request.json` and `request-start`, and returns
-//!   once `rotom run` takes it, as `round` does. It isn't confirmed: Matt accepted that an agent he
-//!   starts with his own words can act in Chrome and Slack, posting included, without Prompting
-//!   Time's confirmation. What the agent's CLI asks about, such as a shell command, waits for his
-//!   confirmed answer (`approvals.rs`). One request runs at a time.
-//! - `request-stop [--item <id>]` asks the running request to stop and waits until it has.
-//! - `request-view [--id <id>]` prints a request (by default the newest), its events, the
-//!   approvals it waits on, and the requests before it, for the page.
+//! - `request <text>` makes a chat and sends it the text, and returns once `rotom run` took it. It
+//!   isn't confirmed: Matt accepted that an agent he starts with his own words can act in Chrome
+//!   and Slack, posting included, without Prompting Time's confirmation. What the agent's CLI asks
+//!   about, such as a shell command, waits for his confirmed answer (`request-answer`). One request
+//!   runs at a time, and a follow-up is a new request, with a session of its own.
+//! - `request-stop [--item <id>]` stops the running request and waits until it and its Cua daemon
+//!   have stopped.
+//! - `request-answer <id> <approval> <option> [--guide <text>]` answers an approval, and
+//!   `request-answer <id> <question> --answer <text>…` the agent's questions, after Prompting
+//!   Time's confirmation of eevee-chat's text for the answer.
+//! - `request-view [--id <id>]` prints a request (by default the newest) as its chat, in
+//!   eevee-chat's format, and the requests before it, for the page.
 //!
-//! Each request's folder holds `request.json` (what `page_types::AgentRequest` describes),
-//! `events.jsonl` (one `page_types::RequestEvent` per line: Matt's words, the agent's messages and
-//! tool steps, approvals and their answers, and the end), `stop` while a stop is asked for, and the
-//! agent's transcript (`transcript/`, eevee's). The agent itself works in a temporary folder of its
-//! own, outside Rotom's state.
+//! A request's ID is its chat's. `request-chats` lists them, oldest first, since eevee-chat's store
+//! lists only the chats that run.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use eevee::events::EndReason;
+use eevee_chat::format::{Item, Status};
+use eevee_chat::store::{FileStore, Reply, Store, Stored};
+use eevee_chat::{ChatId, actions};
 use jiff::Timestamp;
+use prompting_time_plugin::confirm::{self, Mode, Outcome, Refusal};
 use prompting_time_plugin::{progress, run_lock};
-use serde_json::json;
 
-use crate::page_types::{AgentRequest, RequestEvent, RequestResponse, RequestState};
+use crate::chat::NO_CODEX;
+use crate::page_types::{RequestResponse, RequestState, RequestView};
 use crate::settings::{self, Ai};
-use crate::{Result, approvals, log, state};
+use crate::{Result, cua, state};
 
 /// How long `request` waits for `rotom run` to take it, and `request-stop` for it to stop.
 const TAKE_WAIT: Duration = Duration::from_secs(10);
 const STOP_WAIT: Duration = Duration::from_secs(20);
 /// The most earlier requests `request-view` lists.
 const EARLIER: usize = 20;
-/// The file in a request's folder that asks it to stop.
-pub const STOP: &str = "stop";
 
-/// Why Codex can't take a request.
-pub const NO_CODEX: &str = "Codex CLI can't take requests: Rotom gives the agent Cua as an MCP \
-                            server, which eevee passes only to Claude Code and Devin sessions. \
-                            Choose Claude Code or Devin as the AI in Rotom's settings.";
-
-/// Whether `id` is one `new_id` makes, so no ID names a file outside its folder.
-pub fn is_id(id: &str) -> bool {
-    id.len() <= 64
-        && id.strip_prefix("request-").is_some_and(|rest| {
-            !rest.is_empty()
-                && rest
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || byte.is_ascii_lowercase() || byte == b'-')
-        })
+pub fn store(state: &Path) -> Result<FileStore> {
+    FileStore::new(state).map_err(|error| error.to_string())
 }
 
-/// A new request's ID, such as `request-20261219-101500-123456-1a2b3c`, which sorts by when it was
-/// made, to the microsecond, so a request started in the same second as the last still sorts
-/// after it.
-fn new_id() -> Result<String> {
-    let random = approvals::new_id().map_err(|error| format!("can't make an ID: {error}"))?;
-    let now = Timestamp::now();
-    Ok(format!(
-        "request-{}-{:06}-{}",
-        now.strftime("%Y%m%d-%H%M%S"),
-        now.subsec_microsecond(),
-        &random[..6]
-    ))
-}
-
-pub fn folder(state: &Path, id: &str) -> PathBuf {
-    state.join(state::REQUESTS).join(id)
-}
-
-fn file(state: &Path, id: &str) -> PathBuf {
-    folder(state, id).join("request.json")
-}
-
-pub fn read(state: &Path, id: &str) -> Result<AgentRequest> {
-    if !is_id(id) {
-        return Err(format!("{id} isn't a request's ID"));
-    }
-    let path = file(state, id);
-    let text = fs::read_to_string(&path)
-        .map_err(|error| format!("Rotom has no request {id} ({}: {error})", path.display()))?;
-    serde_json::from_str(&text)
-        .map_err(|error| format!("{} is unreadable: {error}", path.display()))
-}
-
-pub fn write(state: &Path, request: &AgentRequest) -> Result<()> {
-    let path = file(state, &request.id);
-    let text = serde_json::to_string_pretty(request).expect("a request is JSON") + "\n";
-    state::write_atomic(&path, &text)
-        .map_err(|error| format!("can't write {}: {error}", path.display()))
-}
-
-/// Moves `request` to `to`, saying why when it failed or stopped, and writes it.
-pub fn set_state(
-    state: &Path,
-    request: &mut AgentRequest,
-    to: RequestState,
-    error: Option<String>,
-) -> Result<()> {
-    request.state = to;
-    request.updated_at = Timestamp::now().to_string();
-    if to.ended() {
-        request.ended_at = Some(request.updated_at.clone());
-        request.error = error;
-    }
-    write(state, request)
-}
-
-/// Appends `event` to the request's `events.jsonl`; a failure is printed, as the action log's is.
-pub fn event(state: &Path, id: &str, event: RequestEvent) {
-    let path = folder(state, id).join("events.jsonl");
-    let line = serde_json::to_string(&event).expect("an event is JSON");
-    let written = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .and_then(|mut file| file.write_all(format!("{line}\n").as_bytes()));
-    if let Err(error) = written {
-        eprintln!("can't append to {}: {error}", path.display());
-    }
-}
-
-pub fn now() -> String {
-    Timestamp::now().to_string()
-}
-
-/// The request's events, oldest first; a line cut short is left out.
-pub fn events(state: &Path, id: &str) -> Vec<RequestEvent> {
-    fs::read_to_string(folder(state, id).join("events.jsonl"))
+/// Every request's chat, oldest first.
+pub fn ids(state: &Path) -> Vec<ChatId> {
+    fs::read_to_string(state.join(state::REQUEST_CHATS))
         .unwrap_or_default()
         .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter_map(|line| line.parse().ok())
         .collect()
 }
 
-/// Every request, newest first.
-pub fn all(state: &Path) -> Vec<AgentRequest> {
-    let mut ids: Vec<String> = fs::read_dir(state.join(state::REQUESTS))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| is_id(name))
-        .collect();
-    ids.sort_unstable_by(|a, b| b.cmp(a));
-    ids.iter().filter_map(|id| read(state, id).ok()).collect()
+/// Adds `chat` to the requests' list.
+pub fn list(state: &Path, chat: &ChatId) -> Result<()> {
+    let path = state.join(state::REQUEST_CHATS);
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(format!("{chat}\n").as_bytes()))
+        .map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 
-/// The request `rotom run` hosts now, if one runs.
-pub fn current(state: &Path) -> Option<AgentRequest> {
-    let id = fs::read_to_string(state.join(state::REQUEST_CURRENT)).ok()?;
-    read(state, id.trim())
-        .ok()
-        .filter(|request| !request.state.ended())
+/// The request that runs now, if one does: only the newest can, as one runs at a time.
+pub fn running(state: &Path, store: &FileStore) -> Option<(ChatId, Stored)> {
+    let newest = ids(state).pop()?;
+    let stored = store.read(&newest).ok()?;
+    (stored.head.status != Status::Idle).then_some((newest, stored))
+}
+
+fn parse(id: &str) -> Result<ChatId> {
+    id.parse().map_err(|_| format!("{id} isn't a request's ID"))
+}
+
+/// Matt's words: the chat's first message.
+pub fn text(stored: &Stored) -> &str {
+    stored
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::User { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The request as the page lists it.
+pub fn summary(chat: &ChatId, stored: &Stored) -> RequestView {
+    let at = stored.items.iter().find_map(|item| match item {
+        Item::User { at, .. } => Some(*at),
+        _ => None,
+    });
+    let state = match stored.head.status {
+        Status::Waiting => RequestState::Queued,
+        Status::Idle => {
+            // The last turn's end; a message that never ran ends nothing, as when Matt stopped it
+            // before the agent read it.
+            let last = stored.items.iter().rev().find_map(|item| match item {
+                Item::Ended { reason, .. } => Some(Some(*reason)),
+                Item::User { .. } => Some(None),
+                _ => None,
+            });
+            match last.flatten() {
+                Some(EndReason::Completed) => RequestState::Done,
+                Some(EndReason::Failed) => RequestState::Failed,
+                _ => RequestState::Stopped,
+            }
+        }
+        _ => RequestState::Running,
+    };
+    RequestView {
+        id: chat.to_string(),
+        text: text(stored).to_owned(),
+        ai: stored.head.settings["ai"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        state,
+        created_at: at
+            .and_then(|ms| Timestamp::from_millisecond(ms as i64).ok())
+            .unwrap_or(Timestamp::UNIX_EPOCH)
+            .to_string(),
+    }
+}
+
+/// The line naming the request in each confirmation of an answer to its agent.
+fn context(text: &str) -> String {
+    let line: String = short(text)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    format!("Rotom request: {line}")
 }
 
 /// `request <text>`: hands Matt's request to the running Rotom, which starts the agent, and returns
@@ -179,78 +159,38 @@ pub fn start(text: &str) -> Result<()> {
                 .into(),
         );
     };
-    if let Some(running) = current(&state) {
-        return Err(format!(
-            "Rotom runs one request at a time, and is still on \"{}\"; stop it or wait for it to end",
-            short(&running.text)
-        ));
-    }
-    let marker = state.join(state::REQUEST_START);
-    if marker.exists() {
-        return Err("another request is starting; try again in a moment".into());
-    }
-    let _ = progress::report("Handing your request to Rotom");
-    let id = new_id()?;
-    let at = now();
-    let request = AgentRequest {
-        id: id.clone(),
-        text: text.to_owned(),
-        ai: settings.ai.name().to_owned(),
-        state: RequestState::Queued,
-        created_at: at.clone(),
-        updated_at: at.clone(),
-        ended_at: None,
-        error: None,
-        answer: None,
+    let store = store(&state)?;
+    let chat = {
+        // So of two requests at once only one starts.
+        let lock_path = state.join(state::REQUEST_LOCK);
+        let lock = File::create(&lock_path)
+            .and_then(|lock| lock.lock().map(|()| lock))
+            .map_err(|error| format!("can't lock {}: {error}", lock_path.display()))?;
+        if let Some((_, running)) = running(&state, &store) {
+            return Err(format!(
+                "Rotom runs one request at a time, and is still on \"{}\"; stop it or wait for it to end",
+                short(self::text(&running))
+            ));
+        }
+        let _ = progress::report("Handing your request to Rotom");
+        let settings = serde_json::json!({"ai": settings.ai.name()});
+        let chat = actions::new_chat(&store, settings, Some(&context(text)))
+            .map_err(|error| error.to_string())?;
+        actions::send(&store, &chat, text).map_err(|error| error.to_string())?;
+        list(&state, &chat)?;
+        drop(lock);
+        chat
     };
-    write(&state, &request)?;
-    event(
-        &state,
-        &id,
-        RequestEvent::Asked {
-            at,
-            text: text.to_owned(),
-        },
-    );
-    // Made only if it isn't there, so of two requests at once only one starts.
-    let made = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&marker)
-        .and_then(|mut file| file.write_all(format!("{id}\n").as_bytes()));
-    if let Err(error) = made {
-        let mut request = request;
-        let why = "another request was starting".to_owned();
-        let _ = set_state(
-            &state,
-            &mut request,
-            RequestState::Failed,
-            Some(why.clone()),
-        );
-        return Err(match error.kind() {
-            std::io::ErrorKind::AlreadyExists => format!("{why}; try again in a moment"),
-            _ => format!("can't write {}: {error}", marker.display()),
-        });
-    }
     let started = Instant::now();
-    while marker.exists() {
+    while status(&store, &chat)? == Status::Waiting {
         if started.elapsed() > TAKE_WAIT {
-            // Removed here, it was never taken; gone already, Rotom took it just now.
-            if fs::remove_file(&marker).is_ok() {
-                let mut request = request;
-                let why = format!(
-                    "Rotom (process {pid}) didn't take the request within {} s",
-                    TAKE_WAIT.as_secs()
-                );
-                let _ = set_state(
-                    &state,
-                    &mut request,
-                    RequestState::Failed,
-                    Some(why.clone()),
-                );
-                return Err(why);
-            }
-            break;
+            // Stopped here, it never starts by surprise later. Should Rotom take it between the
+            // look above and this stop, the stop ends it at once.
+            let _ = actions::stop(&store, &chat);
+            return Err(format!(
+                "Rotom (process {pid}) didn't take the request within {} s",
+                TAKE_WAIT.as_secs()
+            ));
         }
         thread::sleep(Duration::from_millis(50));
     }
@@ -261,35 +201,37 @@ pub fn start(text: &str) -> Result<()> {
     Ok(())
 }
 
-/// `request-stop [--item <id>]`: asks the running request (or request `id`) to stop, and waits until
-/// it has, its agent and its Cua daemon stopped.
+fn status(store: &FileStore, chat: &ChatId) -> Result<Status> {
+    Ok(store
+        .read(chat)
+        .map_err(|error| error.to_string())?
+        .head
+        .status)
+}
+
+/// `request-stop [--item <id>]`: stops the running request (or request `id`), and waits until it
+/// has, its agent and its Cua daemon stopped.
 pub fn stop(id: Option<&str>) -> Result<()> {
     let state = state::dir()?;
-    let request = match id {
-        Some(id) => read(&state, id)?,
-        None => match current(&state) {
-            Some(request) => request,
+    let store = store(&state)?;
+    let chat = match id {
+        Some(id) => parse(id)?,
+        None => match running(&state, &store) {
+            Some((chat, _)) => chat,
             None => {
                 println!("No request is running.");
                 return Ok(());
             }
         },
     };
-    if request.state.ended() {
+    if status(&store, &chat)? == Status::Idle {
         println!("The request already ended.");
         return Ok(());
     }
     let _ = progress::report("Stopping your request");
-    let marker = folder(&state, &request.id).join(STOP);
-    state::write_atomic(&marker, &format!("{}\n", now()))
-        .map_err(|error| format!("can't write {}: {error}", marker.display()))?;
+    actions::stop(&store, &chat).map_err(|error| error.to_string())?;
     let started = Instant::now();
-    loop {
-        let now = read(&state, &request.id)?;
-        if now.state.ended() {
-            println!("Stopped your request.");
-            return Ok(());
-        }
+    while status(&store, &chat)? != Status::Idle || cua::held(&state, &cua::REQUEST) {
         if run_lock::holder(&state, state::NAME).is_none() {
             return Err(
                 "Rotom isn't running; the request stopped with it, and shows so once Rotom starts"
@@ -304,41 +246,145 @@ pub fn stop(id: Option<&str>) -> Result<()> {
         }
         thread::sleep(Duration::from_millis(50));
     }
+    println!("Stopped your request.");
+    Ok(())
 }
 
-/// `request-view [--id <id>]`: prints request `id`, or the newest, with its events, the approvals
-/// it waits on, and the requests before it.
+/// `request-view [--id <id>]`: prints request `id`, or the newest, as its chat, with the requests
+/// before it. It reads each listed request's chat whole: keep a summary beside `request-chats` if
+/// the list ever reads slowly.
 pub fn view(id: Option<&str>) -> Result<()> {
     let state = state::dir()?;
-    let all = all(&state);
-    let request = match id {
-        Some(id) => Some(read(&state, id)?),
-        None => all.first().cloned(),
+    let store = store(&state)?;
+    let mut ids = ids(&state);
+    let chosen = match id {
+        Some(id) => Some(parse(id)?),
+        None => ids.last().cloned(),
     };
-    let (events, approvals) = match &request {
-        Some(request) => (
-            events(&state, &request.id),
-            if request.state.ended() {
-                Vec::new()
-            } else {
-                approvals::waiting(&state, &request.id)
-            },
-        ),
-        None => (Vec::new(), Vec::new()),
+    let (request, chat) = match &chosen {
+        Some(chat) => {
+            let stored = store
+                .read(chat)
+                .map_err(|error| format!("Rotom has no request {chat}: {error}"))?;
+            let read = actions::read(&store, chat).map_err(|error| error.to_string())?;
+            (Some(summary(chat, &stored)), Some(read))
+        }
+        None => (None, None),
     };
+    ids.reverse();
+    let requests: Vec<RequestView> = ids
+        .iter()
+        .filter_map(|chat| Some(summary(chat, &store.read(chat).ok()?)))
+        .take(EARLIER)
+        .collect();
+    let running = requests
+        .first()
+        .filter(|newest| matches!(newest.state, RequestState::Queued | RequestState::Running))
+        .map(|newest| newest.id.clone());
     let response = RequestResponse {
         format: 1,
-        running: current(&state).map(|running| running.id),
         request,
-        events,
-        approvals,
-        requests: all.into_iter().take(EARLIER).collect(),
+        chat,
+        running,
+        requests,
     };
     println!(
         "{}",
         serde_json::to_string(&response).expect("a page response is JSON")
     );
     Ok(())
+}
+
+/// Why `request-answer` answered nothing.
+pub enum AnswerError {
+    Refused(String),
+    /// The answer's text changed after Matt confirmed it; exit with `confirm::CHANGED_EXIT`.
+    Changed,
+}
+
+impl From<String> for AnswerError {
+    fn from(reason: String) -> Self {
+        AnswerError::Refused(reason)
+    }
+}
+
+/// `request-answer <id> <request> [<option>] [--guide <text>] [--answer <text>…] (--print |
+/// --expect <fingerprint>)`: answers the approval `request` that request `id`'s agent waits on
+/// with one of its options, and with `--guide`, rejects the call once and gives the agent
+/// `guidance` as its next message; or answers its question `request` with `answers`, one per
+/// question. Prompting Time confirms it as it confirms a Send, since an approval is what lets the
+/// agent run the call: `--print` saves eevee-chat's text for the answer (the request, what the
+/// agent asks, the answer, and the guidance) and prints its fingerprint; `--expect` records the
+/// answer with that fingerprint, which the host checks against its own text before it answers the
+/// agent. A text that changed since answers nothing and exits 13.
+pub fn answer(
+    id: &str,
+    request: &str,
+    option: Option<&str>,
+    answers: Vec<String>,
+    guidance: Option<&str>,
+    mode: &Mode,
+) -> std::result::Result<(), AnswerError> {
+    let state = state::dir()?;
+    let store = store(&state)?;
+    let chat = parse(id)?;
+    let reply = match (option, answers.is_empty()) {
+        (Some(option), true) => Reply::Option {
+            option: option.to_owned(),
+            guidance: guidance.map(str::to_owned),
+        },
+        (None, false) if guidance.is_none() => Reply::Answers(answers),
+        _ => {
+            return Err(AnswerError::Refused(
+                "nothing answered: answer an approval with one option, with --guide or without, \
+                 or a question with --answer"
+                    .into(),
+            ));
+        }
+    };
+    let text =
+        actions::answer_text(&store, &chat, request, &reply).map_err(|error| error.to_string())?;
+    // answer_text took only the ID of an item the chat waits on: 32 hex digits.
+    let folder = state.join(state::REQUESTS);
+    fs::create_dir_all(&folder)
+        .map_err(|error| format!("can't make {}: {error}", folder.display()))?;
+    let file = folder.join(format!("answer-{request}.json"));
+    match confirm::confirm(&file, &text, mode, &mut std::io::stdout()) {
+        Ok(Outcome::Printed) => Ok(()),
+        Ok(Outcome::Confirmed) => {
+            let read = actions::read(&store, &chat).map_err(|error| error.to_string())?;
+            let fingerprint = confirm::fingerprint(&text);
+            actions::answer_apply(&store, &chat, request, reply.clone(), &fingerprint)
+                .map_err(|error| error.to_string())?;
+            let asked = read.items.iter().find(|item| item.id() == request);
+            match (asked, &reply) {
+                (
+                    Some(Item::Approval { title, options, .. }),
+                    Reply::Option { option, guidance },
+                ) => {
+                    let label = (options.iter())
+                        .find(|offered| offered.option_id == *option)
+                        .map_or(option.as_str(), |offered| offered.label.as_str());
+                    let guided = if guidance.is_some() {
+                        ", with your guidance"
+                    } else {
+                        ""
+                    };
+                    println!("Answered {title}: {label}{guided}");
+                }
+                _ => println!("Answered the agent's question."),
+            }
+            Ok(())
+        }
+        Err(Refusal::Changed) => Err(AnswerError::Changed),
+        Err(Refusal::TooLarge { bytes }) => Err(AnswerError::Refused(format!(
+            "the answer is {bytes} bytes, more than the 1 MiB Prompting Time shows; nothing was answered"
+        ))),
+        Err(Refusal::Io(error)) => Err(AnswerError::Refused(format!(
+            "can't save {}: {error}",
+            file.display()
+        ))),
+    }
 }
 
 /// The first 60 characters of `text`, on one line.
@@ -350,34 +396,19 @@ pub fn short(text: &str) -> String {
     }
 }
 
-/// Logs how request `id` ended in the action log.
-pub fn log_end(state: &Path, request: &AgentRequest) {
-    let mut entry = json!({"action": "request", "request": request.id, "ok": request.state == RequestState::Done});
-    if let Some(error) = &request.error {
-        entry["error"] = error.as_str().into();
-    }
-    log::append(state, entry);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn only_ids_new_id_makes_are_ids() {
-        assert!(is_id(&new_id().unwrap()));
-        assert!(!is_id("request-../x"));
-        assert!(!is_id("send-abc.json"));
-        assert!(!is_id("request-"));
-    }
-
-    #[test]
-    fn ids_made_in_the_same_second_sort_in_the_order_they_were_made() {
-        for _ in 0..20 {
-            let first = new_id().unwrap();
-            std::thread::sleep(std::time::Duration::from_micros(10));
-            let second = new_id().unwrap();
-            assert!(first < second, "{first} then {second}");
-        }
+    fn a_requests_context_is_one_short_line() {
+        let text = format!("Open\tthe\u{7} PR\n{}", "x".repeat(300));
+        let context = context(&text);
+        assert!(
+            context.starts_with("Rotom request: Open the  PR x"),
+            "{context}"
+        );
+        assert!(context.chars().count() <= eevee_chat::store::CONTEXT_MAX);
+        assert!(!context.chars().any(char::is_control));
     }
 }

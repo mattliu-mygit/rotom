@@ -3,7 +3,7 @@
 
 mod actions;
 mod agent;
-mod approvals;
+mod chat;
 mod child;
 mod cua;
 mod cua_steps;
@@ -18,7 +18,6 @@ mod page;
 mod page_types;
 mod poll;
 mod request;
-mod request_host;
 mod rules;
 mod run;
 mod secrets;
@@ -129,18 +128,22 @@ enum Command {
         #[arg(allow_hyphen_values = true)]
         text: String,
     },
-    /// Answers an approval the request's agent waits on, after Prompting Time's confirmation:
-    /// `--print` saves the request and prints its fingerprint, `--expect <fingerprint>` answers.
+    /// Answers an approval or a question the request's agent waits on, after Prompting Time's
+    /// confirmation: `--print` saves the answer and prints its fingerprint, `--expect
+    /// <fingerprint>` answers.
     RequestAnswer {
         /// The request's ID.
         request: String,
-        /// The approval's ID.
+        /// The approval's or the question's ID.
         approval: String,
-        /// The option to answer with, such as `allow` or `reject`.
-        option: String,
+        /// The approval's option to answer with, such as `allow` or `reject`.
+        option: Option<String>,
         /// With the option that rejects the call once: the text the agent gets as its next message.
         #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
         guide: Option<String>,
+        /// A question's answer, once per question, in order.
+        #[arg(long = "answer", value_name = "TEXT", allow_hyphen_values = true)]
+        answers: Vec<String>,
         #[command(flatten)]
         confirm: send::ConfirmFlags,
     },
@@ -149,7 +152,7 @@ enum Command {
         #[arg(long = "item", value_name = "REQUEST_ID")]
         item: Option<String>,
     },
-    /// For the page: prints a request (by default the newest) with its events and approvals.
+    /// For the page: prints a request (by default the newest) as its chat, and the requests before it.
     RequestView {
         #[arg(long, value_name = "REQUEST_ID")]
         id: Option<String>,
@@ -195,17 +198,19 @@ fn main() -> ExitCode {
             approval,
             option,
             guide,
+            answers,
             confirm,
-        } => match approvals::answer(
+        } => match request::answer(
             &request,
             &approval,
-            &option,
+            option.as_deref(),
+            answers,
             guide.as_deref(),
             &confirm.mode(),
         ) {
             Ok(()) => Ok(()),
-            Err(approvals::Error::Refused(reason)) => Err(reason),
-            Err(approvals::Error::Changed) => {
+            Err(request::AnswerError::Refused(reason)) => Err(reason),
+            Err(request::AnswerError::Changed) => {
                 eprintln!(
                     "rotom: the approval or your answer changed after you confirmed; nothing was \
                      answered. Prompting Time shows the new request."

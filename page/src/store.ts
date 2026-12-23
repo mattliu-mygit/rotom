@@ -1,4 +1,5 @@
 import { createStore } from "solid-js";
+import type { ChatReply } from "solid-ditto/chat";
 import { CallError, connectHost, type HostLink } from "solid-ditto/plugin-page";
 import type { LogResponse, RequestResponse, TaskResponse, TasksResponse } from "./api.gen";
 
@@ -51,13 +52,8 @@ export interface PageState {
   notes: Record<string, string>;
   /** The request shown on the Request tab, or null until first read there. */
   request: RequestResponse | null;
-  /** The request typed in the composer, not yet sent. */
-  composer: string;
-  /** The guidance typed for an approval, by approval ID. */
-  guidance: Record<string, string>;
-  /** What became of the last request action: "request" and "request-stop" under "request", an
-   * answer under its approval's ID. */
-  requestOutcomes: Record<string, { state: "running" | "done" | "cancelled" | "failed"; action: RequestAction; words: string }>;
+  /** What became of the last request action, or null before one. */
+  requestOutcome: { state: "running" | "done" | "cancelled" | "failed"; action: RequestAction; words: string } | null;
 }
 
 export type PageStore = ReturnType<typeof createPageStore>;
@@ -72,11 +68,11 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * one already shown, or for a route the user left, is dropped.
  */
 export function createPageStore(link: HostLink) {
-  const [state, setState] = createStore<PageState>({ route: "/", tasks: null, task: null, log: null, loadError: null, outcomes: {}, edits: {}, notes: {}, request: null, composer: "", guidance: {}, requestOutcomes: {} });
+  const [state, setState] = createStore<PageState>({ route: "/", tasks: null, task: null, log: null, loadError: null, outcomes: {}, edits: {}, notes: {}, request: null, requestOutcome: null });
   // The open route, and the drafts and notes typed, kept beside the store, whose changes apply only
   // at its next flush, so a click right after typing reads what was typed.
   let route = "/";
-  const typed = { edits: {} as Record<string, string>, notes: {} as Record<string, string>, guidance: {} as Record<string, string>, composer: "" };
+  const typed = { edits: {} as Record<string, string>, notes: {} as Record<string, string> };
   // The saved draft each edit started from, or was last saved as, by task ID: once the task's
   // saved draft moves another way, such as a Redraft from Prompting Time's row, the edit is over.
   const editedFrom: Record<string, string | null> = {};
@@ -182,13 +178,13 @@ export function createPageStore(link: HostLink) {
     return outcome.state === "done";
   }
 
-  /** Runs a request action with args, keeping what became of it under `key`, then reads again.
-   * An answer asks Prompting Time's confirmation first. Returns whether it ran to its end. */
-  async function requestAct(action: RequestAction, key: string, args: string[]): Promise<boolean> {
+  /** Runs a request action with args, keeping what became of it, then reads again. An answer asks
+   * Prompting Time's confirmation first. Returns whether it ran to its end. */
+  async function requestAct(action: RequestAction, args: string[]): Promise<boolean> {
     setState((s) => {
-      s.requestOutcomes[key] = { state: "running", action, words: "" };
+      s.requestOutcome = { state: "running", action, words: "" };
     });
-    let outcome: PageState["requestOutcomes"][string];
+    let outcome: NonNullable<PageState["requestOutcome"]>;
     try {
       const printed = await host.call(action, args);
       outcome = { state: "done", action, words: typeof printed === "string" ? printed.trim() : "" };
@@ -196,7 +192,7 @@ export function createPageStore(link: HostLink) {
       outcome = error instanceof CallError && error.failure.stage === "cancelled" ? { state: "cancelled", action, words: "" } : { state: "failed", action, words: message(error) };
     }
     setState((s) => {
-      s.requestOutcomes[key] = outcome;
+      s.requestOutcome = outcome;
     });
     read();
     return outcome.state === "done";
@@ -214,7 +210,7 @@ export function createPageStore(link: HostLink) {
     return editOf(id, saved) ?? saved ?? "";
   }
 
-  function forget(kind: "edits" | "notes" | "guidance", id: string) {
+  function forget(kind: "edits" | "notes", id: string) {
     delete typed[kind][id];
     if (kind === "edits") delete editedFrom[id];
     setState((s) => {
@@ -273,42 +269,27 @@ export function createPageStore(link: HostLink) {
         forget("edits", id);
       }
     },
-    /** Keeps the request typed in the composer. */
-    type: (text: string) => {
-      typed.composer = text;
-      setState((s) => {
-        s.composer = text;
-      });
-    },
-    /** Hands the typed request to the agent, then shows the newest request; the box empties once
-     * Rotom took it. */
-    startRequest: async () => {
-      const text = typed.composer.trim();
+    /** Hands `text` to the agent as a new request, then shows the newest request. Rotom runs one
+     * at a time, so while one runs, nothing is sent and the page says why, quoting the text. */
+    startRequest: async (text: string) => {
+      text = text.trim();
       if (!text) return;
-      // "--" ends the options, so a request starting with "-" is still the request.
-      if (await requestAct("request", "request", ["--", text])) {
-        typed.composer = "";
+      if (state.request?.running) {
         setState((s) => {
-          s.composer = "";
+          s.requestOutcome = { state: "failed", action: "request", words: `Rotom runs one request at a time; stop this one or wait for it to end. Not sent: "${text}"` };
         });
-        if (route !== "/request") open("/request");
+        return;
       }
+      // "--" ends the options, so a request starting with "-" is still the request.
+      if ((await requestAct("request", ["--", text])) && route !== "/request") open("/request");
     },
     /** Stops request id. */
-    stopRequest: (id: string) => requestAct("request-stop", "request", ["--item", id]),
-    /** Keeps the guidance typed for approval id. */
-    guide: (id: string, text: string) => {
-      typed.guidance[id] = text;
-      setState((s) => {
-        s.guidance[id] = text;
-      });
-    },
-    /** Answers approval `approval` of request `request` with `option`, after Prompting Time's
-     * confirmation; with guide, also sends the guidance typed for it. */
-    answer: async (request: string, approval: string, option: string, guide = false) => {
-      const guidance = (typed.guidance[approval] ?? "").trim();
-      const args = [request, approval, option, ...(guide && guidance ? ["--guide", guidance] : [])];
-      if (await requestAct("request-answer", approval, args) && guide) forget("guidance", approval);
+    stopRequest: (id: string) => requestAct("request-stop", ["--item", id]),
+    /** Answers the approval or question `item` of request `request` with `reply`, after Prompting
+     * Time's confirmation. */
+    answer: (request: string, item: string, reply: ChatReply) => {
+      const args = "option" in reply ? [reply.option, ...(reply.guidance ? ["--guide", reply.guidance] : [])] : reply.answers.flatMap((answer) => ["--answer", answer]);
+      return requestAct("request-answer", [request, item, ...args]);
     },
     /** Tells Prompting Time the page listens; it then sends the theme and the route to show. */
     ready: () => {
