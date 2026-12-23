@@ -134,22 +134,41 @@ describe("the Request tab", () => {
     await within(container).findByText("Open the Devin session in my last ping and tell me its PR", { selector: "p" });
   });
 
-  it("the picker by Send chooses the next request's model and the size its agent compacts at", async () => {
-    const fake = rotom(() => requestAnswer({ status: "idle", context: { used: 120_000, window: 1_000_000, compacts_at: 500_000 } }, { state: "done" }));
+  it("the picker by Send chooses the next request's model, and the context ring the size its agent compacts at", async () => {
+    const context = {
+      used: 120_000,
+      window: 1_000_000,
+      compacts_at: 500_000,
+      last_turn: { input: 2_000, cache_read: 100_000, cache_write: 5_000, output: 3_000 },
+      turns_total: { input: 9_000, cache_read: 300_000, cache_write: 20_000, output: 6_000 },
+    };
+    const fake = rotom(() => requestAnswer({ status: "idle", context }, { state: "done" }));
     const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
     const picker = await within(container).findByRole("button", { name: /^Agent: / });
     expect(picker.closest(".sc-composer")).not.toBeNull();
     await waitFor(() => expect(fake.calls["request-choices"]).toEqual([["claude"]]));
-    // The ring shows how full the shown request's context is.
-    await within(container).findByRole("img", { name: "120k of 500k tokens before it compacts" });
+    // The picker no longer offers the size; the ring's popover does.
     fireEvent.click(picker);
     const menu = await within(document.body).findByRole("menu");
-    const group = (name: string) => within(within(menu).getByRole("group", { name: new RegExp(`^${name}`) }));
-    expect(group("Compacts at").getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["Default", "200k", "300k", "400k", "500k"]);
-    fireEvent.click(group("Compacts at").getByRole("menuitemradio", { name: "300k" }));
+    expect(within(menu).queryByRole("group", { name: /^Compacts at/ })).toBeNull();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    // The ring shows how full the shown request's context is, and its popover the last turn's
+    // tokens, the request's, and the sizes the next request's agent may compact at.
+    const ring = await within(container).findByRole("button", { name: "Context: 120k of 500k tokens before it compacts" });
+    fireEvent.click(ring);
+    const popover = await within(container).findByRole("dialog");
+    expect(within(popover).getByText(/^Last turn: /).textContent).toBe("Last turn: 100k read from cache · 2k new · 5k written to cache · 3k output");
+    expect(within(popover).getByText(/^This chat: /).textContent).toBe("This chat: 300k read from cache · 9k new · 20k written to cache · 6k output");
+    const sizes = within(within(popover).getByRole("group", { name: "Compacts at" }));
+    expect(sizes.getAllByRole("radio").map((radio) => radio.closest("label")!.textContent)).toEqual(["Default", "200k", "300k", "400k", "500k"]);
+    expect(sizes.getByRole("radio", { name: "Default" })).toHaveProperty("checked", true);
+    fireEvent.change(sizes.getByRole("radio", { name: "300k" }));
     await waitFor(() => expect(fake.calls["request-choose"]).toEqual([[JSON.stringify({ ai: "claude", context_budget: 300_000 })]]));
+    await waitFor(() => expect(sizes.getByRole("radio", { name: "300k" })).toHaveProperty("checked", true));
     // Another AI is what the next request starts with.
-    fireEvent.click(group("AI").getByRole("menuitemradio", { name: "Devin" }));
+    fireEvent.click(picker);
+    const again = await within(document.body).findByRole("menu");
+    fireEvent.click(within(within(again).getByRole("group", { name: /^AI/ })).getByRole("menuitemradio", { name: "Devin" }));
     await waitFor(() => expect(fake.calls["request-choose"].at(-1)).toEqual([JSON.stringify({ ai: "devin" })]));
     await waitFor(() => expect(fake.calls["request-choices"].at(-1)).toEqual(["devin"]));
   });

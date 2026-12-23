@@ -36,9 +36,11 @@ export const requestRoute = (id: string) => `/request/${encodeURIComponent(id)}`
  * Time's confirmation. AgentChat draws every text as text, since the agent's come from web pages
  * and Slack. Its header holds the title, the past requests (Ditto's ChatHistory, from
  * `request-list`, each opened by its route), and New request; the picker by Send chooses the AI,
- * model, effort, and the size the agent compacts at for the next request (`request-choose`), and
- * Ditto draws how full the agent's context is beside it. Each message is a new request, and one
- * runs at a time, so Rotom never queues a message; while one runs, a message isn't sent. */
+ * model, and effort for the next request (`request-choose`), and Ditto's context ring beside it
+ * shows how full the agent's context is, with the last turn's tokens and the request's, and offers
+ * the size the next request's agent compacts at (`request-choose` too). Each message is a new
+ * request, and one runs at a time, so Rotom never queues a message; while one runs, a message
+ * isn't sent. */
 export function Request(props: { store: PageStore }) {
   const response = () => props.store.state.request;
   // After New request, the chat is empty until the next message starts one.
@@ -168,13 +170,15 @@ export function Request(props: { store: PageStore }) {
             <NewChatButton label="New request" onClick={() => setFresh(true)} />
           </>
         }
+        contextBudgets={CONTEXT_BUDGETS[choice().ai]}
+        contextBudget={choice().context_budget}
+        onContextBudget={(size) => choose({ ...choice(), context_budget: size })}
         composerToolbarEnd={
           <AgentPicker
             variant="compact"
             ais={AIS}
             choice={choice()}
             choices={choices()}
-            budgets={CONTEXT_BUDGETS[choice().ai]}
             loading={loading()}
             onChoose={choose}
             onNewChat={(ai) => choose({ ai })}
