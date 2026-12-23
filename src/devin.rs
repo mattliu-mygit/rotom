@@ -22,6 +22,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+use eevee_os::signals;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
@@ -30,7 +31,7 @@ use ureq::Agent;
 use crate::cua::StartError;
 use crate::cua_steps::{Browser, Page};
 use crate::settings::Settings;
-use crate::{child, devin_host, http, secrets, signals, state};
+use crate::{child, devin_host, http, secrets, state};
 
 /// How many of GitHub's search results Rotom reads; Devin's own pull requests for a session come
 /// first, since their descriptions hold its ID.

@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use eevee_os::spawn::Spawn;
 use serde_json::Value;
 
 pub struct Rotom {
@@ -250,7 +251,7 @@ impl Rotom {
     }
 
     pub fn run(&self, args: &[&str]) -> Output {
-        self.command(args).output().unwrap()
+        self.command(args).output_locked().unwrap()
     }
 
     /// Runs `args` as a request's agent would from its shell, with eevee-chat's variable marking
@@ -259,7 +260,7 @@ impl Rotom {
         let out = (self
             .command(args)
             .env(AGENT_VAR, "0123456789abcdef0123456789abcdef"))
-        .output()
+        .output_locked()
         .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         (out.status.code(), stderr)
@@ -298,7 +299,7 @@ impl Rotom {
         let child = command
             .stdout(log.try_clone().unwrap())
             .stderr(log)
-            .spawn()
+            .spawn_locked()
             .unwrap();
         let pid = child.id();
         let running = Running { child };

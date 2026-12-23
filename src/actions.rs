@@ -3,6 +3,7 @@
 
 use std::process::{Command, Stdio};
 
+use eevee_os::spawn::Spawn;
 use jiff::Timestamp;
 use serde_json::json;
 
@@ -71,7 +72,7 @@ pub fn open(id: &str) -> Result<()> {
     let status = Command::new("open")
         .arg(&task.permalink)
         .stdin(Stdio::null())
-        .status()
+        .status_locked()
         .map_err(|error| format!("can't run open: {error}"))?;
     if !status.success() {
         return Err(format!("open {} failed ({status})", task.permalink));

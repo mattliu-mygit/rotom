@@ -30,9 +30,10 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use eevee_os::signals;
 use serde_json::Value;
 
-use crate::{Result, child, devin_host, signals, state};
+use crate::{Result, child, devin_host, state};
 
 /// The app Rotom launches; a debug build takes `ROTOM_TEST_CUA_APP` instead, so tests never
 /// launch it.

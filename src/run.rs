@@ -10,12 +10,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
+use eevee_os::signals;
 use jiff::Timestamp;
 use prompting_time_plugin::{RUN_LOCK, progress, run_lock};
 use serde_json::json;
 
 use crate::settings::{self, Settings};
-use crate::{Result, signals, state};
+use crate::{Result, state};
 
 /// How often the loop looks at the clock, the stop flag, and `poll-now`. It compares wall-clock
 /// times, so a poll that came due while the Mac slept starts within a tick of waking.

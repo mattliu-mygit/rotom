@@ -7,6 +7,7 @@ use std::fs;
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
+use eevee_os::spawn::Spawn;
 use serde_json::{Value, json};
 
 use crate::common::*;
@@ -475,7 +476,7 @@ fn sign_in(rotom: &Rotom) -> Output {
         .command(&["devin-sign-in"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_locked()
         .unwrap();
     let started = Instant::now();
     while child.try_wait().unwrap().is_none() {

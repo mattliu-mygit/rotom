@@ -16,10 +16,11 @@
 
 use std::time::{Duration, Instant};
 
+use eevee_os::signals;
 use serde_json::{Value, json};
 
 use crate::cua::{self, Daemon, StartError};
-use crate::{Result, settings, signals, state};
+use crate::{Result, settings, state};
 
 /// Rotom's Cua session and Chrome profile.
 const SESSION: &str = "rotom";

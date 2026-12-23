@@ -43,13 +43,14 @@ use eevee_chat::format::Item;
 use eevee_chat::store::{FileStore, Store};
 use eevee_chat::tools::ToolServer;
 use eevee_chat::{ChatId, Closed, Host, Keep, Opening, Plan, Product, host};
+use eevee_os::signals;
 use jiff::Timestamp;
 use serde_json::json;
 use tempfile::TempDir;
 
 use crate::cua::{self, Daemon, StartError};
 use crate::settings::Ai;
-use crate::{Result, convert, log, signals, state};
+use crate::{Result, convert, log, state};
 
 /// How long one turn may run, approvals included. The request as a whole has no limit: a turn
 /// after its first starts only from guidance Matt confirmed (Codex takes it into the running
@@ -111,7 +112,7 @@ pub fn serve(state: PathBuf) {
         concurrency: 1,
         ..Host::default()
     };
-    if let Err(error) = host::run(&store, &requests, &config, signals::flag()) {
+    if let Err(error) = host::run(&store, &requests, &config, signals::catch()) {
         eprintln!("{} requests stopped: {error}", Timestamp::now());
     }
 }

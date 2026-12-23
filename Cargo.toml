@@ -20,7 +20,6 @@ eevee-chat = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "d413e
 eevee-os = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "d413efae800fff951d7fbe864b9bec6672802931" }
 jiff = "1"
 jsonschema = { version = "0.65", default-features = false }
-libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The empty folders the judge and the drafts run in, removed when the run ends.
@@ -41,6 +40,8 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 security-framework = "3"
 
 [dev-dependencies]
+# Signals to the processes the tests start, and whether they still run.
+libc = "0.2"
 tempfile = "3"
 
 [profile.release]

@@ -311,7 +311,7 @@ fn open_hands_the_link_to_open_and_refuses_one_off_the_workspace() {
 
     // The stand-in `open` on PATH records its arguments.
     let opened = rotom.root.join("opened");
-    let open = |id: &str| rotom.command(&["open", "--item", id]).output().unwrap();
+    let open = |id: &str| rotom.run(&["open", "--item", id]);
 
     let out = open(&ping);
     assert!(

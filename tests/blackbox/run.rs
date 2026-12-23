@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
+use eevee_os::spawn::Spawn;
 use prompting_time_plugin::{RUN_LOCK, run_lock};
 
 use crate::common::*;
@@ -95,7 +96,7 @@ fn bin_rotom_says_how_to_build_the_binary_when_it_is_missing() {
     let folder = plugin_folder(&rotom, false);
     let out = rotom
         .command_of(&folder.join("bin/rotom"), &["status"])
-        .output()
+        .output_locked()
         .unwrap();
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);

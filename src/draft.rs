@@ -18,6 +18,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use eevee::spec::Level;
+use eevee_os::signals;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
@@ -27,7 +28,7 @@ use crate::settings::Settings;
 use crate::slack::read::{self, Names};
 use crate::slack::{self, Slack};
 use crate::tasks::{self, Kind, Reason, State, Task};
-use crate::{Result, log, mark, rules, settings, signals, signin, state};
+use crate::{Result, log, mark, rules, settings, signin, state};
 
 /// How long the agent may take; the actions' time limit in the manifest, 900 s, leaves room for
 /// reading Slack and Devin before it.

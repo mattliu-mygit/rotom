@@ -10,9 +10,9 @@
 //!
 //! The instructions go in the system prompt, and the Slack text in the prompt as JSON, which the
 //! instructions call data, so text in a message can't pose as the instructions' end. A SIGTERM,
-//! SIGINT, or SIGHUP (`signals.rs`) cancels the run, which stops the CLI's whole process group.
+//! SIGINT, or SIGHUP (`eevee_os::signals`) cancels the run, which stops the CLI's whole process
+//! group.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use eevee::error::Kind;
@@ -20,9 +20,10 @@ use eevee::spec::{
     Additions, Agent, ClaudeOptions, CodexOptions, DevinOptions, Level, Login, Placement, Profile,
     RunSpec, Settings,
 };
+use eevee_os::signals;
 
+use crate::Result;
 use crate::settings::Ai;
-use crate::{Result, signals};
 
 /// What one run is: the CLI and model, the level, the instructions, and the time it may take.
 pub struct Run<'a> {
@@ -45,21 +46,8 @@ pub fn run(run: &Run, prompt: &str) -> Result<String> {
     std::fs::create_dir(&workdir)
         .map_err(|error| format!("can't make {}: {error}", workdir.display()))?;
     let spec = spec(run, workdir, folder.path().join("transcripts"));
-    let cancel = AtomicBool::new(false);
-    let done = AtomicBool::new(false);
-    let result = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            while !done.load(Ordering::SeqCst) {
-                if signals::stopping() {
-                    cancel.store(true, Ordering::SeqCst);
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        });
-        let result = eevee::once::run_once(&spec, prompt, &cancel, None);
-        done.store(true, Ordering::SeqCst);
-        result
-    });
+    // The stop flag is the run's cancel: a signal stops the CLI as it stops Rotom.
+    let result = eevee::once::run_once(&spec, prompt, signals::catch(), None);
     let name = run.ai.name();
     match result {
         Ok(outcome) => match outcome.error {

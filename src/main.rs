@@ -24,7 +24,6 @@ mod run;
 mod secrets;
 mod send;
 mod settings;
-mod signals;
 mod signin;
 mod slack;
 mod state;
