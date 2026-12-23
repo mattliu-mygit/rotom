@@ -596,6 +596,20 @@ impl Drop for Running {
     }
 }
 
+/// `command` run with a umask of 022, the usual one, under which a file made without a mode of
+/// its own is readable by every user.
+pub fn with_umask_022(mut command: Command) -> Command {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: umask(2) is async-signal-safe and changes only the child.
+    unsafe {
+        command.pre_exec(|| {
+            libc::umask(0o022);
+            Ok(())
+        });
+    }
+    command
+}
+
 /// Waits up to 10 seconds for `done`, failing the test with `what` after that.
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
     let started = Instant::now();

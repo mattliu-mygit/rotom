@@ -206,7 +206,7 @@ impl Daemon {
             daemon.stop_and_wait().map_err(failed)?;
         }
         let manifest = state.join(place.manifest_file);
-        eevee_os::fs::write_atomic(&manifest, manifest_text.as_bytes())
+        eevee_os::fs::write_atomic(&manifest, manifest_text.as_bytes(), 0o600)
             .map_err(|error| failed(format!("can't write {}: {error}", manifest.display())))?;
         let app = app();
         let launched = child::run(

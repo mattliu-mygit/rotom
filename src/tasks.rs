@@ -231,7 +231,7 @@ pub fn read(state: &Path, id: &str) -> Result<Task> {
 pub fn write(state: &Path, task: &Task) -> Result<()> {
     let path = path(state, &task.id)?;
     let text = serde_json::to_string_pretty(task).expect("a task is JSON") + "\n";
-    eevee_os::fs::write_atomic(&path, text.as_bytes())
+    eevee_os::fs::write_atomic(&path, text.as_bytes(), 0o600)
         .map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 

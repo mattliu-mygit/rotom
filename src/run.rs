@@ -92,7 +92,7 @@ pub fn run() -> Result<()> {
             let path = state.join(state::NEXT_POLL);
             let at = Timestamp::from_second(next).expect("a time near now is a valid timestamp");
             let text = format!("{at}\n");
-            match eevee_os::fs::write_atomic(&path, text.as_bytes()) {
+            match eevee_os::fs::write_atomic(&path, text.as_bytes(), 0o600) {
                 Ok(()) => next_written = Some(next),
                 Err(error) => eprintln!("can't write {}: {error}", path.display()),
             }
@@ -129,7 +129,7 @@ fn poll(state: &Path, settings: &Settings, trigger: &str) {
         }
     }
     let path = state.join(state::LAST_POLL);
-    if let Err(error) = eevee_os::fs::write_atomic(&path, format!("{record}\n").as_bytes()) {
+    if let Err(error) = eevee_os::fs::write_atomic(&path, format!("{record}\n").as_bytes(), 0o600) {
         eprintln!("{at} can't write {}: {error}", path.display());
     }
 }
@@ -143,7 +143,7 @@ pub fn round() -> Result<()> {
     };
     let _ = progress::report("Asking Rotom to poll");
     let path = state.join(state::POLL_NOW);
-    eevee_os::fs::write_atomic(&path, format!("{}\n", Timestamp::now()).as_bytes())
+    eevee_os::fs::write_atomic(&path, format!("{}\n", Timestamp::now()).as_bytes(), 0o600)
         .map_err(|error| format!("can't write {}: {error}", path.display()))?;
     let started = Instant::now();
     while path.exists() {

@@ -258,8 +258,12 @@ fn print_json(value: &serde_json::Value) -> Result<()> {
 
 fn pause() -> Result<()> {
     let path = state::dir()?.join(state::PAUSED);
-    eevee_os::fs::write_atomic(&path, format!("{}\n", jiff::Timestamp::now()).as_bytes())
-        .map_err(|error| format!("can't write {}: {error}", path.display()))
+    eevee_os::fs::write_atomic(
+        &path,
+        format!("{}\n", jiff::Timestamp::now()).as_bytes(),
+        0o600,
+    )
+    .map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 
 fn resume() -> Result<()> {

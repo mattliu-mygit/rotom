@@ -177,7 +177,7 @@ pub fn save(state: &Path, changes_json: &str) -> Result<Value> {
     // The first save writes a file that says what it is; one another save made meanwhile is
     // saved to as any other.
     let made = !path.exists()
-        && eevee_os::fs::write_new(&path, format!("{HEADER}{file}").as_bytes()).is_ok();
+        && eevee_os::fs::write_new(&path, format!("{HEADER}{file}").as_bytes(), 0o600).is_ok();
     if !made {
         file.save(&path, |values| {
             check(&with_defaults(values), "the settings")

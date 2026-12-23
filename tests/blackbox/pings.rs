@@ -4,7 +4,9 @@
 //! Skip change only Rotom's files, and Open hands the message's link to macOS's `open`.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
+use eevee_os::spawn::Spawn;
 use serde_json::{Value, json};
 
 use crate::common::*;
@@ -213,6 +215,41 @@ fn a_poll_lists_each_kind_of_ping_in_pings() {
     let asked = |method: &str| methods.iter().filter(|m| *m == method).count();
     assert_eq!(asked("users.info"), 2, "{methods:?}");
     assert_eq!(asked("conversations.info"), 2, "{methods:?}");
+}
+
+#[test]
+fn the_settings_and_a_pings_task_are_matts_alone_under_a_umask_of_022() {
+    let slack = FakeSlack::start();
+    let devin = FakeDevin::start();
+    let rotom = Rotom::new().with_apis(&slack.url, &devin.url);
+    rotom.secrets(json!({
+        "slack-token": fake_slack::TOKEN,
+        "slack-cookie": fake_slack::COOKIE,
+        "devin-token": fake_devin::TOKEN,
+    }));
+    let changes = json!({"devin_org": fake_devin::ORG, "workspace_url": WORKSPACE}).to_string();
+    let saved = with_umask_022(rotom.command(&["save-settings", &changes]))
+        .output_locked()
+        .unwrap();
+    assert!(saved.status.success(), "{saved:?}");
+    let ping = slack.post_as(OTHER, &TEAM, 1, "<@U0000000001> a private question");
+    slack.ping("at_user", &ping);
+
+    let _running = rotom.start_command(with_umask_022(rotom.command(&["run"])));
+    wait_for("a poll", || rotom.last_poll().is_some());
+    assert_eq!(rotom.last_poll().unwrap()["added"], 1, "{}", rotom.log());
+    let mode = |path: &str| {
+        fs::metadata(rotom.state.join(path))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    assert_eq!(mode("settings.toml"), 0o600);
+    assert_eq!(
+        mode(&format!("tasks/{}.json", id("ping", TEAM.id, &ping))),
+        0o600
+    );
 }
 
 #[test]

@@ -149,9 +149,9 @@ fn link_swap(
         added += 1;
     }
     let path = state.join(state::SLACK_CURSOR);
-    eevee_os::fs::write_atomic(&path, format!("{started}\n").as_bytes()).map_err(|error| {
-        slack::Error::Failed(format!("can't write {}: {error}", path.display()))
-    })?;
+    eevee_os::fs::write_atomic(&path, format!("{started}\n").as_bytes(), 0o600).map_err(
+        |error| slack::Error::Failed(format!("can't write {}: {error}", path.display())),
+    )?;
     Ok(added)
 }
 
@@ -222,7 +222,8 @@ fn pings(
         let _ = std::fs::remove_file(&path);
     } else {
         let text = problems.join("; ");
-        if let Err(error) = eevee_os::fs::write_atomic(&path, format!("{text}\n").as_bytes()) {
+        if let Err(error) = eevee_os::fs::write_atomic(&path, format!("{text}\n").as_bytes(), 0o600)
+        {
             eprintln!("can't write {}: {error}", path.display());
         }
         report.problems.extend(problems);

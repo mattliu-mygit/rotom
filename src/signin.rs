@@ -54,7 +54,7 @@ pub fn needed(state: &Path, why: &Why) {
         Why::Refused(error) => json!({"reason": "refused", "error": error}),
     };
     let path = state.join(state::SLACK_SIGN_IN);
-    if let Err(error) = eevee_os::fs::write_atomic(&path, format!("{record}\n").as_bytes()) {
+    if let Err(error) = eevee_os::fs::write_atomic(&path, format!("{record}\n").as_bytes(), 0o600) {
         eprintln!("can't write {}: {error}", path.display());
     }
 }

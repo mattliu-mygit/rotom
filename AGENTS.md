@@ -54,7 +54,8 @@ What another product needs too lives in a shared library, and Rotom uses it rath
 - `eevee` and `eevee-chat` run the agent CLIs and the requests' chats.
 - `eevee-os` gives the state folder, the stop flag on SIGTERM, SIGINT, and SIGHUP, the
   time-limited runner, whole-file writes, and the settings file. Every child process starts under
-  its spawn lock; `clippy.toml` refuses std's own spawn, output, and status.
+  its spawn lock; `clippy.toml` refuses std's own spawn, output, and status. Each whole-file
+  write names its file's mode, 0o600, since the state folder holds Slack messages and drafts.
 - `prompting-time-plugin` is the plugin side of Prompting Time's contract: confirm actions, the
   run lock, progress lines, status format 2, and the schemas the tests check against.
 - `solid-ditto` is the page's components, its chat, and its side of the page protocol
