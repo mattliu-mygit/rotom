@@ -10,8 +10,8 @@ use std::path::Path;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use prompting_time_plugin::run_lock;
 use prompting_time_plugin::status::{Agent, Blocker, Dot, Item, Status};
+use prompting_time_plugin::{RUN_LOCK, run_lock};
 
 use eevee_chat::format::Item as ChatItem;
 
@@ -46,7 +46,7 @@ fn status(state: &Path) -> Status {
     };
     let words = if paused {
         "Paused".to_string()
-    } else if run_lock::holder(state, state::NAME).is_none() {
+    } else if run_lock::holder(state, RUN_LOCK, state::NAME).is_none() {
         "Not running".to_string()
     } else {
         match next_poll(state) {
@@ -65,9 +65,7 @@ fn status(state: &Path) -> Status {
     if let Some(item) = request_item(state) {
         items.insert(0, item);
     }
-    let mut status = Status::new(Some(agent), blockers, items);
-    status.paused = Some(paused);
-    status
+    Status::new(Some(agent), blockers, items, paused)
 }
 
 /// When the next poll is due, in local time, such as `1:40 PM`; None when `next-poll` is missing

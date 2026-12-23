@@ -21,42 +21,20 @@ use crate::slack::{self, Slack};
 use crate::tasks::{self, Kind, State, Task};
 use crate::{log, mark, rules, settings, signin, state};
 
-/// `--print` or `--expect <fingerprint>`, one of which Prompting Time always passes, spelled out in
-/// full.
-#[derive(clap::Args)]
-#[group(required = true, multiple = false)]
-pub struct ConfirmFlags {
-    /// Save the request for Prompting Time's confirmation and print its fingerprint; send nothing.
-    #[arg(long)]
-    print: bool,
-    /// Send, if the request built now has this fingerprint.
-    #[arg(long, value_name = "FINGERPRINT")]
-    expect: Option<String>,
-}
-
-impl ConfirmFlags {
-    /// Refuses `--expect` in a process a request's agent started, such as from its shell: Matt
-    /// confirms these actions on the page, and the agent running one would confirm it itself, as
-    /// answering its own approval or posting in Slack. This stops an agent that runs it by mistake
-    /// or because text it read told it to; one that unsets the variable first isn't stopped
-    /// (`eevee_chat::started_by_agent` says why).
-    pub fn mode(self) -> crate::Result<Mode> {
-        match self.expect {
-            Some(_) if eevee_chat::started_by_agent() => Err(format!(
-                "a request's agent started this ({} is set), and only you confirm this action, on \
-                 Rotom's page; nothing was done",
-                eevee_chat::AGENT_VAR
-            )),
-            Some(fingerprint) => Ok(Mode::Expect(fingerprint)),
-            None => Ok(Mode::Print),
-        }
-    }
-}
-
+/// Why a confirm action, `send` or `request-answer`, did nothing.
 pub enum Error {
     Refused(String),
     /// The request changed after Matt confirmed it; exit with `confirm::CHANGED_EXIT`.
     Changed,
+}
+
+impl From<Refusal> for Error {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Changed => Error::Changed,
+            refusal => Error::Refused(refusal.to_string()),
+        }
+    }
 }
 
 impl From<String> for Error {
@@ -92,25 +70,13 @@ pub fn send(id: &str, mode: &Mode) -> Result<(), Error> {
         Kind::Ping => Outgoing::Reply(reply_text(&task)?),
     };
     let text = request(&task, &outgoing);
-    // The kit's confirm writes the file but doesn't make its folder.
-    let folder = state.join(state::REQUESTS);
-    std::fs::create_dir_all(&folder)
-        .map_err(|error| format!("can't make {}: {error}", folder.display()))?;
-    let file = folder.join(format!("send-{id}.json"));
-    match confirm::confirm(&file, &text, mode, &mut std::io::stdout()) {
-        Ok(Outcome::Printed) => Ok(()),
-        Ok(Outcome::Confirmed) => match &outgoing {
+    let file = Path::new(state::REQUESTS).join(format!("send-{id}.json"));
+    match confirm::confirm(mode, &text, &state, &file, &mut std::io::stdout())? {
+        Outcome::Printed => Ok(()),
+        Outcome::Confirmed => match &outgoing {
             Outgoing::Edit(new_text) => post(&state, &slack, &mut task, new_text),
             Outgoing::Reply(text) => post_reply(&state, &slack, &mut task, text),
         },
-        Err(Refusal::Changed) => Err(Error::Changed),
-        Err(Refusal::TooLarge { bytes }) => Err(Error::Refused(format!(
-            "the request is {bytes} bytes, more than the 1 MiB Prompting Time shows; nothing was sent"
-        ))),
-        Err(Refusal::Io(error)) => Err(Error::Refused(format!(
-            "can't save {}: {error}",
-            file.display()
-        ))),
     }
 }
 

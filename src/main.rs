@@ -35,6 +35,7 @@ use std::fs;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use prompting_time_plugin::confirm::{self, Mode};
 
 /// A command's failure: the reason, which `main` prints on stderr, where Prompting Time shows it.
 pub type Result<T> = std::result::Result<T, String>;
@@ -69,13 +70,11 @@ enum Command {
     /// until you sign in there, so Rotom can read Devin session pages for their pull requests.
     DevinSignIn,
     /// Edits a task's Slack message, or posts a ping's drafted reply, after Prompting Time's
-    /// confirmation: `--print` saves the request and prints its fingerprint, `--expect
+    /// confirmation: a last `--print` saves the request and prints its fingerprint, `--expect
     /// <fingerprint>` sends it.
     Send {
         #[arg(long = "item", value_name = "TASK_ID")]
         item: String,
-        #[command(flatten)]
-        confirm: send::ConfirmFlags,
     },
     /// Moves a task to Done as skipped; Slack is unchanged.
     Skip {
@@ -130,7 +129,7 @@ enum Command {
         text: String,
     },
     /// Answers an approval or a question the request's agent waits on, after Prompting Time's
-    /// confirmation: `--print` saves the answer and prints its fingerprint, `--expect
+    /// confirmation: a last `--print` saves the answer and prints its fingerprint, `--expect
     /// <fingerprint>` answers.
     RequestAnswer {
         /// The request's ID.
@@ -145,8 +144,6 @@ enum Command {
         /// A question's answer, once per question, in order.
         #[arg(long = "answer", value_name = "TEXT", allow_hyphen_values = true)]
         answers: Vec<String>,
-        #[command(flatten)]
-        confirm: send::ConfirmFlags,
     },
     /// Stops the running request (or the one `--item` names), its agent and its Cua daemon.
     RequestStop {
@@ -160,8 +157,21 @@ enum Command {
     },
 }
 
+/// The actions Prompting Time confirms, whose arguments end with `--print` or `--expect
+/// <fingerprint>`.
+const CONFIRMED: [&str; 2] = ["send", "request-answer"];
+
 fn main() -> ExitCode {
-    let result = match Cli::parse().command {
+    let mut args: Vec<String> = std::env::args().collect();
+    // Prompting Time adds a confirm action's flag last; it comes off before clap reads the rest.
+    let mode = match args.get(1) {
+        Some(action) if CONFIRMED.contains(&action.as_str()) => match confirm::parse(&mut args) {
+            Ok(mode) => Some(mode),
+            Err(refusal) => return failed(&refusal.to_string()),
+        },
+        _ => None,
+    };
+    let result = match Cli::parse_from(args).command {
         Command::Run => run::run(),
         Command::Status => status::print(),
         Command::Round => run::round(),
@@ -173,20 +183,13 @@ fn main() -> ExitCode {
         }
         Command::SignIn => signin::sign_in(),
         Command::DevinSignIn => cua_steps::sign_in(),
-        Command::Send { item, confirm } => match (confirm.mode())
-            .map_err(send::Error::Refused)
-            .and_then(|mode| send::send(&item, &mode))
-        {
-            Ok(()) => Ok(()),
-            Err(send::Error::Refused(reason)) => Err(reason),
-            Err(send::Error::Changed) => {
-                eprintln!(
-                    "rotom: the message or draft changed after you confirmed; nothing was sent. \
-                     Prompting Time shows the new request."
-                );
-                return ExitCode::from(prompting_time_plugin::confirm::CHANGED_EXIT as u8);
-            }
-        },
+        Command::Send { item } => {
+            return confirmed(
+                mode,
+                |mode| send::send(&item, mode),
+                "the message or draft changed after you confirmed; nothing was sent",
+            );
+        }
         Command::Skip { item } => actions::skip(&item),
         Command::Done { item } => actions::done(&item),
         Command::Open { item } => actions::open(&item),
@@ -203,37 +206,49 @@ fn main() -> ExitCode {
             option,
             guide,
             answers,
-            confirm,
-        } => match (confirm.mode())
-            .map_err(request::AnswerError::Refused)
-            .and_then(|mode| {
-                request::answer(
-                    &request,
-                    &approval,
-                    option.as_deref(),
-                    answers,
-                    guide.as_deref(),
-                    &mode,
-                )
-            }) {
-            Ok(()) => Ok(()),
-            Err(request::AnswerError::Refused(reason)) => Err(reason),
-            Err(request::AnswerError::Changed) => {
-                eprintln!(
-                    "rotom: the approval or your answer changed after you confirmed; nothing was \
-                     answered. Prompting Time shows the new request."
-                );
-                return ExitCode::from(prompting_time_plugin::confirm::CHANGED_EXIT as u8);
-            }
-        },
+        } => {
+            return confirmed(
+                mode,
+                |mode| {
+                    request::answer(
+                        &request,
+                        &approval,
+                        option.as_deref(),
+                        answers,
+                        guide.as_deref(),
+                        mode,
+                    )
+                },
+                "the approval or your answer changed after you confirmed; nothing was answered",
+            );
+        }
         Command::RequestStop { item } => request::stop(item.as_deref()),
         Command::RequestView { id } => request::view(id.as_deref()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(reason) => {
-            eprintln!("rotom: {reason}");
-            ExitCode::FAILURE
+        Err(reason) => failed(&reason),
+    }
+}
+
+fn failed(reason: &str) -> ExitCode {
+    eprintln!("rotom: {reason}");
+    ExitCode::FAILURE
+}
+
+/// Runs a confirm action in `mode`, the flag `main` took off its arguments, and exits 13 when
+/// its request changed after Matt confirmed it, which has Prompting Time show the new request.
+fn confirmed(
+    mode: Option<Mode>,
+    action: impl FnOnce(&Mode) -> std::result::Result<(), send::Error>,
+    changed: &str,
+) -> ExitCode {
+    match action(&mode.expect("main takes a confirm action's flag off first")) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(send::Error::Refused(reason)) => failed(&reason),
+        Err(send::Error::Changed) => {
+            eprintln!("rotom: {changed}. Prompting Time shows the new request.");
+            ExitCode::from(confirm::CHANGED_EXIT as u8)
         }
     }
 }
@@ -245,7 +260,7 @@ fn print_json(value: &serde_json::Value) -> Result<()> {
 
 fn pause() -> Result<()> {
     let path = state::dir()?.join(state::PAUSED);
-    state::write_atomic(&path, &format!("{}\n", jiff::Timestamp::now()))
+    eevee_os::fs::write_atomic(&path, format!("{}\n", jiff::Timestamp::now()).as_bytes())
         .map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 

@@ -181,7 +181,7 @@ impl<'a> Lookup<'a> {
             pages.insert(session.to_owned(), record);
             let path = self.state.join(state::DEVIN_PAGES);
             let text = serde_json::to_string_pretty(&pages).expect("a map is JSON");
-            if let Err(error) = state::write_atomic(&path, &format!("{text}\n")) {
+            if let Err(error) = eevee_os::fs::write_atomic(&path, format!("{text}\n").as_bytes()) {
                 eprintln!("can't write {}: {error}", path.display());
             }
         }

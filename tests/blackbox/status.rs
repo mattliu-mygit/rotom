@@ -10,7 +10,7 @@ fn status_says_whether_rotom_runs_and_how_often_it_polls() {
     let rotom = Rotom::new();
     let stopped = rotom.checked_status();
     assert_eq!(stopped["agent"]["words"], "Not running");
-    assert_eq!(stopped["paused"], false);
+    assert_eq!(stopped.get("paused"), None);
     assert_eq!(stopped["items"], serde_json::json!([]));
 
     let _running = rotom.start();
@@ -51,7 +51,7 @@ fn pause_skips_scheduled_polls_but_not_round_and_resume_ends_it() {
     rotom.ok(&["resume"]);
     assert!(!rotom.state.join("paused").exists());
     let resumed = rotom.checked_status();
-    assert_eq!(resumed["paused"], false);
+    assert_eq!(resumed.get("paused"), None);
     assert!(
         resumed["agent"]["words"]
             .as_str()

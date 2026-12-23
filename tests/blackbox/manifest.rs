@@ -54,9 +54,23 @@ fn the_start_command_and_each_action_run_bin_rotom_with_a_subcommand_it_has() {
             .map(|word| word.as_str().unwrap())
             .collect();
         assert_eq!(words[0], "bin/rotom", "{command}");
-        let mut args = words[1..].to_vec();
-        args.push("--help");
-        rotom.ok(&args);
+        rotom.ok(&[&["help"], &words[1..]].concat());
+    }
+}
+
+#[test]
+fn a_confirm_action_refuses_arguments_that_dont_end_with_print_or_expect() {
+    let rotom = Rotom::new();
+    for args in [
+        &["send", "--item", "t1"][..],
+        &["send", "--print", "--item", "t1"],
+        &["send", "--item", "t1", "--expect", "abc"],
+        &["request-answer", "--print", "r", "a", "allow", "--print"],
+    ] {
+        let out = rotom.run(args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("; nothing ran"), "{args:?}: {stderr}");
     }
 }
 

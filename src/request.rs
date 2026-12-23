@@ -32,12 +32,12 @@ use eevee_chat::format::{Item, Status};
 use eevee_chat::store::{FileStore, Reply, Store, Stored};
 use eevee_chat::{ChatId, actions};
 use jiff::Timestamp;
-use prompting_time_plugin::confirm::{self, Mode, Outcome, Refusal};
-use prompting_time_plugin::{progress, run_lock};
+use prompting_time_plugin::confirm::{self, Mode, Outcome};
+use prompting_time_plugin::{RUN_LOCK, progress, run_lock};
 
 use crate::page_types::{RequestResponse, RequestState, RequestView};
 use crate::settings;
-use crate::{Result, cua, state};
+use crate::{Result, cua, send, state};
 
 /// How long `request` waits for `rotom run` to take it, and `request-stop` for it to stop.
 const TAKE_WAIT: Duration = Duration::from_secs(10);
@@ -149,7 +149,7 @@ pub fn start(text: &str) -> Result<()> {
         return Err("the request is empty; say what the agent should do".into());
     }
     let settings = settings::load(&state)?;
-    let Some(pid) = run_lock::holder(&state, state::NAME) else {
+    let Some(pid) = run_lock::holder(&state, RUN_LOCK, state::NAME) else {
         return Err(
             "Rotom isn't running, so nothing can run the request; start it in Prompting Time"
                 .into(),
@@ -228,7 +228,7 @@ pub fn stop(id: Option<&str>) -> Result<()> {
     actions::stop(&store, &chat).map_err(|error| error.to_string())?;
     let started = Instant::now();
     while status(&store, &chat)? != Status::Idle || cua::held(&state, &cua::REQUEST) {
-        if run_lock::holder(&state, state::NAME).is_none() {
+        if run_lock::holder(&state, RUN_LOCK, state::NAME).is_none() {
             return Err(
                 "Rotom isn't running; the request stopped with it, and shows so once Rotom starts"
                     .into(),
@@ -291,19 +291,6 @@ pub fn view(id: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Why `request-answer` answered nothing.
-pub enum AnswerError {
-    Refused(String),
-    /// The answer's text changed after Matt confirmed it; exit with `confirm::CHANGED_EXIT`.
-    Changed,
-}
-
-impl From<String> for AnswerError {
-    fn from(reason: String) -> Self {
-        AnswerError::Refused(reason)
-    }
-}
-
 /// `request-answer <id> <request> [<option>] [--guide <text>] [--answer <text>…] (--print |
 /// --expect <fingerprint>)`: answers the approval `request` that request `id`'s agent waits on
 /// with one of its options, and with `--guide`, rejects the call once and gives the agent
@@ -320,7 +307,7 @@ pub fn answer(
     answers: Vec<String>,
     guidance: Option<&str>,
     mode: &Mode,
-) -> std::result::Result<(), AnswerError> {
+) -> std::result::Result<(), send::Error> {
     let state = state::dir()?;
     let store = store(&state)?;
     let chat = parse(id)?;
@@ -331,7 +318,7 @@ pub fn answer(
         },
         (None, false) if guidance.is_none() => Reply::Answers(answers),
         _ => {
-            return Err(AnswerError::Refused(
+            return Err(send::Error::Refused(
                 "nothing answered: answer an approval with one option, with --guide or without, \
                  or a question with --answer"
                     .into(),
@@ -341,13 +328,10 @@ pub fn answer(
     let text =
         actions::answer_text(&store, &chat, request, &reply).map_err(|error| error.to_string())?;
     // answer_text took only the ID of an item the chat waits on: 32 hex digits.
-    let folder = state.join(state::REQUESTS);
-    fs::create_dir_all(&folder)
-        .map_err(|error| format!("can't make {}: {error}", folder.display()))?;
-    let file = folder.join(format!("answer-{request}.json"));
-    match confirm::confirm(&file, &text, mode, &mut std::io::stdout()) {
-        Ok(Outcome::Printed) => Ok(()),
-        Ok(Outcome::Confirmed) => {
+    let file = Path::new(state::REQUESTS).join(format!("answer-{request}.json"));
+    match confirm::confirm(mode, &text, &state, &file, &mut std::io::stdout())? {
+        Outcome::Printed => Ok(()),
+        Outcome::Confirmed => {
             let read = actions::read(&store, &chat).map_err(|error| error.to_string())?;
             let fingerprint = confirm::fingerprint(&text);
             actions::answer_apply(&store, &chat, request, reply.clone(), &fingerprint)
@@ -372,14 +356,6 @@ pub fn answer(
             }
             Ok(())
         }
-        Err(Refusal::Changed) => Err(AnswerError::Changed),
-        Err(Refusal::TooLarge { bytes }) => Err(AnswerError::Refused(format!(
-            "the answer is {bytes} bytes, more than the 1 MiB Prompting Time shows; nothing was answered"
-        ))),
-        Err(Refusal::Io(error)) => Err(AnswerError::Refused(format!(
-            "can't save {}: {error}",
-            file.display()
-        ))),
     }
 }
 

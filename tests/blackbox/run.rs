@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use prompting_time_plugin::run_lock;
+use prompting_time_plugin::{RUN_LOCK, run_lock};
 
 use crate::common::*;
 
@@ -84,7 +84,7 @@ fn bin_rotom_runs_as_a_process_the_run_lock_rule_counts_as_rotom() {
     // Prompting Time and `rotom run` both count the lock as held only when the process's command
     // line, as ps prints it, names the start program's file name, rotom.
     assert_eq!(
-        run_lock::holder(&rotom.state, "rotom"),
+        run_lock::holder(&rotom.state, RUN_LOCK, "rotom"),
         Some(running.child.id())
     );
 }

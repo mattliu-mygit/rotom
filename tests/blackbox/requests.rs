@@ -433,7 +433,7 @@ fn an_approval_is_answered_only_through_the_confirmed_answer() {
     let (code, error) = rotom.as_agent(&confirmed);
     assert_eq!(code, Some(1), "{error}");
     assert!(
-        error.contains("a request's agent started this (EEVEE_CHAT_AGENT is set)"),
+        error.contains("an agent started this (EEVEE_CHAT_AGENT is set)"),
         "{error}"
     );
     assert_eq!(view(&rotom)["chat"]["status"], "needs_you");

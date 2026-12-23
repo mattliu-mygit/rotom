@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use jiff::Timestamp;
-use prompting_time_plugin::{progress, run_lock};
+use prompting_time_plugin::{RUN_LOCK, progress, run_lock};
 use serde_json::json;
 
 use crate::settings::{self, Settings};
@@ -26,21 +26,18 @@ const ROUND_WAIT: Duration = Duration::from_secs(10);
 pub fn run() -> Result<()> {
     let state = state::dir()?;
     signals::catch();
-    let _lock = match run_lock::take(&state, state::NAME) {
+    let _lock = match run_lock::take(&state, RUN_LOCK, state::NAME, |_| Ok(())) {
         Ok(lock) => lock,
-        Err(run_lock::TakeError::Held(pid)) => {
+        Err(run_lock::Taken::Held { pid }) => {
             return Err(format!(
                 "process {pid} is already running Rotom; see {}",
-                state.join("run.lock/pid").display()
+                state.join(RUN_LOCK).join("pid").display()
             ));
         }
-        Err(run_lock::TakeError::Raced) => {
-            return Err("another copy of Rotom took the run lock first".into());
-        }
-        Err(run_lock::TakeError::Io(error)) => {
+        Err(run_lock::Taken::Io(error)) => {
             return Err(format!(
                 "can't take {}: {error}",
-                state.join("run.lock").display()
+                state.join(RUN_LOCK).display()
             ));
         }
     };
@@ -94,7 +91,7 @@ pub fn run() -> Result<()> {
             let path = state.join(state::NEXT_POLL);
             let at = Timestamp::from_second(next).expect("a time near now is a valid timestamp");
             let text = format!("{at}\n");
-            match state::write_atomic(&path, &text) {
+            match eevee_os::fs::write_atomic(&path, text.as_bytes()) {
                 Ok(()) => next_written = Some(next),
                 Err(error) => eprintln!("can't write {}: {error}", path.display()),
             }
@@ -131,7 +128,7 @@ fn poll(state: &Path, settings: &Settings, trigger: &str) {
         }
     }
     let path = state.join(state::LAST_POLL);
-    if let Err(error) = state::write_atomic(&path, &format!("{record}\n")) {
+    if let Err(error) = eevee_os::fs::write_atomic(&path, format!("{record}\n").as_bytes()) {
         eprintln!("{at} can't write {}: {error}", path.display());
     }
 }
@@ -140,12 +137,12 @@ fn poll(state: &Path, settings: &Settings, trigger: &str) {
 /// is under way. Refuses when Rotom isn't running, since nothing would poll.
 pub fn round() -> Result<()> {
     let state = state::dir()?;
-    let Some(pid) = run_lock::holder(&state, state::NAME) else {
+    let Some(pid) = run_lock::holder(&state, RUN_LOCK, state::NAME) else {
         return Err("Rotom isn't running, so nothing can poll; start it in Prompting Time".into());
     };
     let _ = progress::report("Asking Rotom to poll");
     let path = state.join(state::POLL_NOW);
-    state::write_atomic(&path, &format!("{}\n", Timestamp::now()))
+    eevee_os::fs::write_atomic(&path, format!("{}\n", Timestamp::now()).as_bytes())
         .map_err(|error| format!("can't write {}: {error}", path.display()))?;
     let started = Instant::now();
     while path.exists() {
