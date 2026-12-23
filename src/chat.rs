@@ -12,6 +12,8 @@
 //!   config.tools: `cua-driver mcp --socket <state>/cua-request.sock`, whose tools run without
 //!     asking (Matt accepted that); everything else the CLI asks about waits in the chat for his
 //!     confirmed answer (`request-answer`)
+//!   config.release_idle: the session, and its agent's process, stops once a turn ends with
+//!     nothing queued
 //! beside it, every 200 ms: once the chat that has the daemon is idle, stop the daemon, remove
 //!   the folder, and log how the request ended
 //! ```
@@ -136,6 +138,10 @@ fn config(state: &Path, store: &FileStore, held: &Held) -> ChatConfig {
             .map_err(|error| format!("can't make {}: {error}", transcripts.display()))?;
         spec(ai, workdir, transcripts)
     });
+    // A follow-up is a new request, so a request's session stops once its turn ends with nothing
+    // queued: a Devin session would otherwise keep `devin acp` running, Matt's settings and MCP
+    // servers loaded, in the folder the request's end removes.
+    config.release_idle = true;
     config.tools = Some(ToolServer {
         name: SERVER.into(),
         command: vec![
@@ -314,7 +320,6 @@ pub fn spec(ai: Ai, workdir: PathBuf, transcripts: PathBuf) -> Result<RunSpec> {
 mod tests {
     use super::*;
     use eevee::spec::McpServer;
-    use std::collections::BTreeMap;
 
     /// The spec `ai`'s chat runs, through the host's config, with Cua as its tool server.
     fn checked(ai: Ai) -> std::result::Result<RunSpec, String> {
@@ -342,7 +347,10 @@ mod tests {
             assert_eq!(spec.profile.level, Level::Ask);
             assert_eq!(spec.placement, Placement::Local);
             assert!(!spec.allow_full_locally);
-            assert_eq!(spec.additions.env, BTreeMap::new());
+            assert_eq!(
+                spec.additions.env.keys().collect::<Vec<_>>(),
+                [eevee_chat::AGENT_VAR]
+            );
             spec.check().unwrap();
         }
         let spec = checked(Ai::Claude).unwrap();

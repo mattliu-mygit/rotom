@@ -523,10 +523,11 @@ fn the_agents_question_is_answered_through_the_confirmed_answer() {
 }
 
 #[test]
-fn a_devin_request_gets_cua_in_its_session_and_answers_approvals() {
+fn a_devin_request_gets_cua_in_its_session_answers_approvals_and_stops_devin_when_it_ends() {
     let (rotom, _run) = running("Devin");
     rotom.ok(&["request", "approve the build"]);
     let (request, approval) = wait_approval(&rotom);
+    assert_eq!(rotom.sessions_running("devin").len(), 1);
     let id = approval["id"].as_str().unwrap().to_owned();
     let printed = rotom.ok(&["request-answer", &request, &id, "allow", "--print"]);
     rotom.ok(&[
@@ -540,6 +541,11 @@ fn a_devin_request_gets_cua_in_its_session_and_answers_approvals() {
     wait_state(&rotom, "done");
     assert_eq!(answer(&rotom), "Chose allow.");
     assert_eq!(rotom.sessions("devin").len(), 1);
+    // `devin acp`, with Matt's Devin settings and MCP servers loaded, ends with the request
+    // rather than waiting, idle, in the request's removed folder.
+    wait_for("the request's devin acp to end", || {
+        rotom.sessions_running("devin").is_empty()
+    });
     // session/new names exactly one MCP server: Cua, on Rotom's socket for requests.
     let transcripts = rotom.state.join("chats").join(&request).join("transcript");
     let stream = fs::read_dir(&transcripts)

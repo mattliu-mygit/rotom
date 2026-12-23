@@ -165,6 +165,20 @@ impl Rotom {
         found.into_iter().map(|(_, argv)| argv).collect()
     }
 
+    /// The process ids of the sessions the stand-in `name` (`claude` or `devin`) ran whose
+    /// process still runs.
+    pub fn sessions_running(&self, name: &str) -> Vec<u32> {
+        let folder = self.root.join(format!("fake-{name}/pids"));
+        fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| fs::read_to_string(entry.path()).ok()?.trim().parse().ok())
+            // Signal 0 checks only that the process exists.
+            .filter(|&pid: &u32| unsafe { libc::kill(pid as i32, 0) } == 0)
+            .collect()
+    }
+
     /// Makes the stand-in Cua daemon run, as one a killed Rotom left behind.
     pub fn cua_leave_running(&self) {
         fs::write(self.root.join("fake-cua/running"), "").unwrap();
@@ -335,14 +349,16 @@ fn fake_agents(root: &Path) {
     fs::create_dir_all(fake.join("runs")).unwrap();
     for (name, version) in VERSIONS {
         // A session (Claude's `--permission-prompt-tool stdio`, Devin's `acp`) records its
-        // command line in `<root>/fake-<name>/sessions/<n>.argv` and becomes the stand-in in
-        // tests/fixtures/agents.
+        // command line in `<root>/fake-<name>/sessions/<n>.argv` and its process id in
+        // `<root>/fake-<name>/pids/<n>`, and becomes the stand-in in tests/fixtures/agents.
         let session = |fixture: &str, marker: &str| {
             format!(
                 "for arg in \"$@\"; do if [ \"$arg\" = {marker} ]; then\n\
                  sessions='{root}/fake-{name}/sessions'; mkdir -p \"$sessions\"\n\
+                 pids='{root}/fake-{name}/pids'; mkdir -p \"$pids\"\n\
                  n=$(ls \"$sessions\" | wc -l | tr -d ' ')\n\
                  printf '%s\\0' \"$@\" > \"$sessions/$n.argv\"\n\
+                 echo $$ > \"$pids/$n\"\n\
                  exec /usr/bin/python3 '{fixtures}/{fixture}' \"$@\"\n\
                  fi; done\n",
                 root = root.display(),
