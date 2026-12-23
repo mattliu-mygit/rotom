@@ -8,8 +8,8 @@
 //! A converted chat holds Matt's words, the agent's messages, its tool steps, notes, the approvals
 //! with how he answered them (their options weren't kept), and how the request ended, then a note
 //! saying it was converted. A step whose status changed was written again under its id; it becomes
-//! one step item, at its first place, as last written, and one still pending or running fails, as
-//! eevee-chat fails a step its turn ended before. The agent's session isn't kept: a request was one
+//! one step item, at its first place, as last written, its status included, as eevee-chat keeps a
+//! step its turn ended before as its CLI last reported it. The agent's session isn't kept: a request was one
 //! session, and a follow-up is a new request.
 
 use std::fs;
@@ -215,8 +215,10 @@ fn items(request: &OldRequest, events: Vec<OldEvent>, note: String) -> Vec<Item>
                 let (title, status, detail) = last[&step].clone();
                 let status = match status.as_str() {
                     "completed" => StepStatus::Completed,
-                    // Pending or running when the request ended.
-                    _ => StepStatus::Failed,
+                    "failed" => StepStatus::Failed,
+                    "running" => StepStatus::Running,
+                    // "pending", the only other status Rotom wrote.
+                    _ => StepStatus::Pending,
                 };
                 items.push(Item::Step {
                     id,

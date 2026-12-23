@@ -699,7 +699,8 @@ fn old_requests_convert_to_chats_once_with_a_copy_kept() {
         "{note}"
     );
 
-    // A step the crashed request left running failed, as eevee-chat fails a turn's leftovers.
+    // A step the crashed request left running stays running, as eevee-chat keeps a turn's
+    // leftovers as last reported.
     let second = shown["requests"][0]["id"].as_str().unwrap();
     let read: Value = serde_json::from_str(&rotom.ok(&["request-view", "--id", second])).unwrap();
     let items = read["chat"]["items"].as_array().unwrap();
@@ -708,7 +709,7 @@ fn old_requests_convert_to_chats_once_with_a_copy_kept() {
         .map(|item| item["kind"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, ["user", "step", "note", "ended", "note"]);
-    assert_eq!(items[1]["status"], "failed");
+    assert_eq!(items[1]["status"], "running");
     assert_eq!(items[3]["reason"], "interrupted");
 
     // The originals are copied whole and then removed; nothing converts twice.
