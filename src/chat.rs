@@ -4,7 +4,7 @@
 //! `request` action that started it.
 //!
 //! ```text
-//! eevee_chat::host::run(store, Requests, one chat at a time, the stop flag)
+//! eevee_chat::host::run(store, Requests, one chat at a time, Until::Stopped, the stop flag)
 //!   Requests::open, as a request's session opens:
 //!     cua::Daemon::start(REQUEST)                         # Chrome and Slack, bounded, own socket
 //!     a temporary folder for the agent to work in
@@ -41,9 +41,10 @@ use eevee::spec::{
 use eevee_chat::choice::{self, Choice};
 use eevee_chat::choices::Ai;
 use eevee_chat::format::Item;
+use eevee_chat::host::{self, Until};
 use eevee_chat::store::{FileStore, Store};
 use eevee_chat::tools::ToolServer;
-use eevee_chat::{ChatId, Closed, Host, Keep, Opening, Plan, Product, host};
+use eevee_chat::{ChatId, Closed, Host, Keep, Opening, Plan, Product};
 use eevee_os::signals;
 use jiff::Timestamp;
 use serde_json::json;
@@ -110,7 +111,11 @@ pub fn serve(state: PathBuf) {
         concurrency: 1,
         ..Host::default()
     };
-    if let Err(error) = host::run(&store, &requests, &config, signals::catch()) {
+    // Serves until Rotom stops. Only a host holding `<state>/chats/.host` serves the store, and
+    // no other process takes it: `rotom run` holds the run lock, and `request` refuses rather than
+    // hosting when Rotom isn't running, since a request needs its Cua daemon. So `Hosted` says
+    // nothing worth logging.
+    if let Err(error) = host::run(&store, &requests, &config, Until::Stopped, signals::catch()) {
         eprintln!("{} requests stopped: {error}", Timestamp::now());
     }
 }
