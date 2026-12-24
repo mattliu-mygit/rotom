@@ -19,7 +19,7 @@ install -m 755 target/release/rotom libexec/.rotom.new
 if [[ "$(uname)" == Darwin ]] && security find-identity -v -p codesigning | grep -qF "\"$identity\""; then
   codesign -f -s "$identity" --identifier rotom libexec/.rotom.new
 else
-  echo "rotom: no code-signing identity \"$identity\"; the Keychain will ask again after each build" >&2
+  echo "rotom: no code-signing identity \"$identity\"; left signed ad hoc" >&2
 fi
 mv libexec/.rotom.new libexec/rotom
 (cd page && npm ci --no-audit --no-fund && npm run build)
