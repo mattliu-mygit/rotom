@@ -33,11 +33,6 @@ ts-rs = { version = "12", default-features = false, features = ["serde-compat"] 
 # the machine that runs it libssl3, which Prompting Time's server image (Debian trixie) has.
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 
-# The Keychain, where Matt keeps the Slack session and the Devin token; read in-process, so no
-# secret is ever on a command line. macOS only: on Linux secrets.rs reads files in the state folder.
-[target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "3"
-
 [dev-dependencies]
 # eevee's stand-in agent CLIs, which the request tests run (`eevee::fake`).
 eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "5c850fb3e48e33e9fc2604d48b47708fedd0e5fc", features = ["fake"] }

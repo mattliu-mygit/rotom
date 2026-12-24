@@ -1,7 +1,9 @@
 //! The secrets Rotom reads, by account: on a Mac, generic passwords in the macOS Keychain under
 //! the service `rotom`, which you copy in with the command `add_command` gives (it pipes the value
-//! from the clipboard into `security -i`, so it never sits on a command line), read in-process
-//! through Security.framework. Off macOS, such as
+//! from the clipboard into `security -i`, so it never sits on a command line), read back through
+//! `/usr/bin/security`, which made the item and so is the program its access list trusts: a read
+//! never asks for the user's password, however often Rotom is rebuilt, where an in-process read
+//! asked again for each new build. The value comes back over a pipe. Off macOS, such as
 //! on Prompting Time's cloud instance, there is no Keychain: each secret is the file
 //! `<state>/secrets/<account>`, which only Rotom's user may read (mode 600). Rotom never writes a
 //! secret to a file, an argument, or a log.
@@ -114,18 +116,27 @@ fn file(account: &str) -> Result<Option<String>> {
 
 #[cfg(target_os = "macos")]
 fn keychain(account: &str) -> Result<Option<String>> {
-    /// Security.framework's errSecItemNotFound.
-    const ITEM_NOT_FOUND: i32 = -25300;
-    match security_framework::passwords::get_generic_password(SERVICE, account) {
-        Ok(bytes) => {
-            let text = String::from_utf8(bytes)
+    use eevee_os::spawn::Spawn;
+    /// `security`'s exit status when the Keychain has no such item.
+    const ITEM_NOT_FOUND: i32 = 44;
+    let output = std::process::Command::new("/usr/bin/security")
+        .args(["find-generic-password", "-s", SERVICE, "-a", account, "-w"])
+        .stdin(std::process::Stdio::null())
+        .output_locked()
+        .map_err(|error| {
+            format!("can't run security for the Keychain item {SERVICE}/{account}: {error}")
+        })?;
+    match output.status.code() {
+        Some(0) => {
+            let text = String::from_utf8(output.stdout)
                 .map_err(|_| format!("the Keychain item {SERVICE}/{account} is not UTF-8 text"))?;
             let text = text.trim();
             Ok((!text.is_empty()).then(|| text.to_owned()))
         }
-        Err(error) if error.code() == ITEM_NOT_FOUND => Ok(None),
-        Err(error) => Err(format!(
-            "can't read the Keychain item {SERVICE}/{account}: {error}"
+        Some(ITEM_NOT_FOUND) => Ok(None),
+        _ => Err(format!(
+            "can't read the Keychain item {SERVICE}/{account}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
         )),
     }
 }

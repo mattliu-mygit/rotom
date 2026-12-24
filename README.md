@@ -28,8 +28,8 @@ scripts/install-local
 
 It builds `libexec/rotom` and the page. On a Mac it also signs the binary with a code-signing
 identity when you have one (`ROTOM_SIGN_IDENTITY`, by default `Local Code Signing`). Rotom reads its
-secrets from the Keychain, which remembers the program you allowed by its signature; a build signed
-only ad hoc is new to the Keychain each time, so it asks for your password after every rebuild.
+secrets from the Keychain through `/usr/bin/security`, which made each item and so reads it without
+asking for your password, whether or not the binary is signed.
 
 `bin/rotom`, the command Prompting Time runs for Rotom and each of its actions, runs
 `libexec/rotom`. `scripts/build-release` builds the release archives.

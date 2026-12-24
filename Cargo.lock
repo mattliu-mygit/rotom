@@ -1022,7 +1022,6 @@ dependencies = [
  "jsonschema",
  "libc",
  "prompting-time-plugin",
- "security-framework",
  "serde",
  "serde_json",
  "tempfile",
