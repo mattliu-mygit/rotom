@@ -110,15 +110,3 @@ fn sign_in_to_devin_and_requests_say_they_need_a_mac_and_start_no_cua() {
     assert!(rotom.cua_calls().is_empty(), "{:?}", rotom.cua_calls());
     assert!(!rotom.root.join("opened").exists());
 }
-
-#[test]
-fn rotom_run_removes_what_an_older_rotom_cached_in_the_state_folder() {
-    let rotom = Rotom::new();
-    fs::create_dir_all(rotom.state.join("choices")).unwrap();
-    fs::write(rotom.state.join("choices/claude.json"), "{}").unwrap();
-    fs::write(rotom.state.join("devin-pages.json"), "{}").unwrap();
-    let _running = rotom.start();
-    wait_for("the old cache to go", || {
-        !rotom.state.join("choices").exists() && !rotom.state.join("devin-pages.json").exists()
-    });
-}

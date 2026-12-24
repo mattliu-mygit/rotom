@@ -80,9 +80,3 @@ pub fn cache() -> crate::Result<PathBuf> {
     let home = set("HOME").ok_or("HOME is not set, so Rotom's cache folder can't be found")?;
     Ok(home.join(".cache").join(NAME))
 }
-
-/// Removes what a Rotom from before the cache folder kept in the state folder and now keeps there.
-pub fn forget_moved(state: &std::path::Path) {
-    let _ = std::fs::remove_file(state.join(DEVIN_PAGES));
-    let _ = std::fs::remove_dir_all(state.join(CHOICES));
-}

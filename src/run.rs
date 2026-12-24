@@ -43,7 +43,6 @@ pub fn run() -> Result<()> {
         }
     };
     println!("{} running, state in {}", Timestamp::now(), state.display());
-    state::forget_moved(&state);
     // Matt's requests run beside the polls (chat.rs), and end with this loop.
     let requests = {
         let state = state.clone();
