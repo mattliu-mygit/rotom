@@ -50,7 +50,7 @@ rewrites it, and `cargo test` fails while it is stale.
   `$XDG_CACHE_HOME/rotom`, for what Rotom makes again (the AIs' model lists, Devin's page reads).
 - `examples/`: scrubbed examples of what a user sets up, the settings, the Request tab's
   `request-choice.json`, and the secrets' names, each loaded by a test; `examples/README.md` lists
-  them.
+  them. `README.md`, for people, says how to install Rotom and set it up, and links them.
 - `tests/blackbox/`: the real binary against a throwaway `XDG_STATE_HOME` and `HOME`, with fake
   Slack and Devin APIs on 127.0.0.1 and stand-ins on `PATH` for the agent CLIs (eevee's), `gh`,
   `open`, and `cua-driver`; no test reads the Keychain or the real state folder.
