@@ -35,8 +35,8 @@ if (($# > 0)) && [[ "$1" != "v$version" ]]; then
   echo "build-release: the tag $1 is not v$version, the version in prompting-time-plugin.json" >&2
   exit 1
 fi
-if [[ -n "$(git status --porcelain -- page)" ]]; then
-  echo "build-release: page/ has changes git sees, and the archives hold HEAD's page; commit or stash them" >&2
+if [[ -n "$(git status --porcelain)" ]]; then
+  echo "build-release: the checkout has changes git sees, and the archives hold HEAD's files while the binaries build from the working tree; commit or stash them" >&2
   exit 1
 fi
 command -v docker > /dev/null || {
