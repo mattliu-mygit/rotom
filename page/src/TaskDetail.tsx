@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
-import { ArrowLeftIcon, Button, StatusDot } from "solid-ditto";
+import { ArrowLeftIcon, Button, formatLocalTime, StatusDot } from "solid-ditto";
 import type { TaskView } from "./api.gen";
-import { entryWords, localTime, reasonWords, slackTime } from "./format";
+import { entryWords, reasonWords, slackTime } from "./format";
 import { Draft } from "./Draft";
 import { RowActions } from "./RowActions";
 import type { PageStore } from "./store";
@@ -114,12 +114,12 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
               <h2 id="history">History</h2>
               <ol class="r-history">
                 <li>
-                  <span class="r-time">{localTime(shown().task.created_at)}</span> Found by a poll
+                  <span class="r-time">{formatLocalTime(shown().task.created_at)}</span> Found by a poll
                 </li>
                 <For each={shown().history}>
                   {(entry) => (
                     <li data-failed={entry.ok ? undefined : ""}>
-                      <span class="r-time">{localTime(entry.at)}</span> {entryWords(entry)}
+                      <span class="r-time">{formatLocalTime(entry.at)}</span> {entryWords(entry)}
                     </li>
                   )}
                 </For>

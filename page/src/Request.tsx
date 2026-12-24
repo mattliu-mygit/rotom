@@ -1,7 +1,7 @@
 import { createEffect, createSignal, Show } from "solid-js";
+import { formatLocalTime } from "solid-ditto";
 import { AgentChat, AgentPicker, ChatHistory, CONTEXT_BUDGETS, NewChatButton, type AgentChoice, type AgentChoices, type Ai, type ChatState, type ChatSummary } from "solid-ditto/chat";
 import type { RequestState } from "./api.gen";
-import { localTime } from "./format";
 import type { PageStore } from "./store";
 
 const STATES: Record<RequestState, string> = {
@@ -137,7 +137,7 @@ export function Request(props: { store: PageStore }) {
         {(shown) => (
           <p class="r-state">
             {shown().ai}
-            {shown().model ? ` (${shown().model})` : ""} · {STATES[shown().state]} · {localTime(shown().created_at)}
+            {shown().model ? ` (${shown().model})` : ""} · {STATES[shown().state]} · {formatLocalTime(shown().created_at)}
           </p>
         )}
       </Show>

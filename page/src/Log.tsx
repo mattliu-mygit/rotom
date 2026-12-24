@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
+import { formatLocalTime } from "solid-ditto";
 import { taskRoute } from "./Digest";
-import { entryWords, localTime } from "./format";
+import { entryWords } from "./format";
 import type { PageStore } from "./store";
 
 /** The action log, `log.jsonl`, newest first: each action Rotom took, with the task's title when
@@ -22,7 +23,7 @@ export function Log(props: { store: PageStore }) {
               <For each={shown().entries}>
                 {(entry) => (
                   <li data-failed={entry.ok ? undefined : ""}>
-                    <span class="r-time">{localTime(entry.at)}</span> <span>{entryWords(entry)}</span>
+                    <span class="r-time">{formatLocalTime(entry.at)}</span> <span>{entryWords(entry)}</span>
                     <Show when={entry.task}>
                       {(id) => (
                         <button type="button" class="r-link" onClick={() => props.store.open(taskRoute(id()))}>

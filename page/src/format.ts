@@ -2,12 +2,6 @@ import type { LogEntry, PingReason } from "./api.gen";
 
 const DATE_TIME: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
 
-/** An RFC 3339 time in local time, such as "Dec 18, 2026, 1:40 PM"; the text itself when it isn't one. */
-export function localTime(at: string): string {
-  const date = new Date(at);
-  return Number.isNaN(date.getTime()) ? at : date.toLocaleString(undefined, DATE_TIME);
-}
-
 /** A Slack `ts`, seconds since 1970 such as "1700000000.000100", in local time. */
 export function slackTime(ts: string): string {
   const seconds = Number(ts);
