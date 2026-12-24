@@ -18,7 +18,6 @@ pub const POLL_NOW: &str = "poll-now";
 pub const NEXT_POLL: &str = "next-poll";
 /// The last poll as JSON: `{"at": <RFC 3339>, "trigger": "schedule" | "round"}`.
 pub const LAST_POLL: &str = "last-poll";
-pub const SETTINGS: &str = "settings.toml";
 /// One JSON file per task, `tasks/<id>.json` (`tasks.rs`).
 pub const TASKS: &str = "tasks";
 /// The action log, one JSON line per action Rotom took (`log.rs`).

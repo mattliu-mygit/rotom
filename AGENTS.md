@@ -42,7 +42,8 @@ rewrites it, and `cargo test` fails while it is stale.
 - `src/send.rs`: the confirm action that edits or posts in Slack; `request-answer` in
   `src/request.rs` is the other confirm action.
 - `src/status.rs`, `src/page.rs`, `src/page_types.rs`: what Prompting Time's row and Rotom's page
-  read. `src/settings.rs`: `settings.toml`, checked against `schemas/settings.json`.
+  read. `src/settings.rs`: the settings Rotom runs with, from `settings.toml` through
+  `prompting_time_plugin::settings`.
 - `src/child.rs`: runs `gh`, `open`, and `cua-driver` with a time limit.
 - `src/platform.rs`: whether Rotom runs on a Mac. On Linux, such as Prompting Time's cloud
   instance, it has no Keychain, `open`, or Cua Driver: Open, Sign in to Devin, Devin's pages in
@@ -90,11 +91,13 @@ What another product needs too lives in a shared library, and Rotom uses it rath
 
 - `eevee` and `eevee-chat` run the agent CLIs and the requests' chats.
 - `eevee-os` gives the state folder, the stop flag on SIGTERM, SIGINT, and SIGHUP, the
-  time-limited runner, whole-file writes, and the settings file. Every child process starts under
+  time-limited runner, and whole-file writes. Every child process starts under
   its spawn lock; `clippy.toml` refuses std's own spawn, output, and status. Each whole-file
   write names its file's mode, 0o600, since the state folder holds Slack messages and drafts.
 - `prompting-time-plugin` is the plugin side of Prompting Time's contract: confirm actions, the
-  run lock, progress lines, status format 2, and the schemas the tests check against.
+  run lock, progress lines, status format 2, `get-settings` and `save-settings` over
+  `settings.toml` checked against `schemas/settings.json` (`settings::Schema`), and the schemas
+  the tests check against.
 - `solid-ditto` is the page's components, its chat, and its side of the page protocol
   (`solid-ditto/plugin-page`).
 

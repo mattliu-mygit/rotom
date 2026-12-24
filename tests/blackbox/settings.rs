@@ -150,3 +150,25 @@ fn a_save_applies_to_the_running_rotom_at_once() {
             .starts_with("Polling every 45 min · next ")
     });
 }
+
+/// `get-settings` reads the file through the schema too: a value outside it is an error naming
+/// the file, and a whole number written with a fraction, which the schema counts as an integer,
+/// reads as that integer.
+#[test]
+fn get_settings_checks_the_file_against_the_schema() {
+    let rotom = Rotom::new();
+    fs::create_dir_all(&rotom.state).unwrap();
+    let file = rotom.state.join("settings.toml");
+    fs::write(&file, "poll_minutes = 61\n").unwrap();
+    let out = rotom.run(&["get-settings"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("settings.toml: poll_minutes: 61 is greater than the maximum of 60"),
+        "{stderr}"
+    );
+
+    fs::write(&file, "poll_minutes = 15.0\n").unwrap();
+    let read: serde_json::Value = serde_json::from_str(&rotom.ok(&["get-settings"])).unwrap();
+    assert_eq!(read["poll_minutes"], json!(15));
+}
