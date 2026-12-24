@@ -1,0 +1,34 @@
+# Rotom's settings: an example of <state>/settings.toml, where <state> is $XDG_STATE_HOME/rotom
+# (default ~/.local/state/rotom). Prompting Time's Settings tab edits this file and keeps your
+# comments; a change applies at once. Every key may be left out, and then takes the default shown
+# in its commented line. schemas/settings.json checks the file.
+
+# The Slack workspace your Slack session (in the Keychain, or Rotom's secret files on Linux)
+# belongs to. Rotom reads no Slack until this is set. Default: "" (unset).
+workspace_url = "https://example.slack.com"
+
+# The Devin you sign in to: https://app.devin.ai, or your company's own at
+# https://<name>.devinenterprise.com. Sign in to Devin opens it in Rotom's Chrome, which reads
+# session pages there. Default: "https://app.devin.ai".
+devin_url = "https://example.devinenterprise.com"
+
+# The Devin organization your Devin API token (the secret devin-token) belongs to, which Rotom
+# asks for the pull request a Devin session opened. Needed once that token is there: a token
+# without an organization fails the lookup, saying so. Without a token Rotom skips Devin's API
+# and looks with gh, then Devin's page in Rotom's Chrome. Default: "" (unset).
+devin_org = "org-example123"
+
+# How many minutes Rotom waits after a poll before the next, 5 to 60. Poll now polls at once.
+# poll_minutes = 10
+
+# The AI command-line tool that suggests which pings need a reply and drafts replies, and that a
+# request runs until you choose another on the Request tab: "Claude Code" (claude), "Devin"
+# (devin), or "Codex CLI" (codex), each signed in.
+# ai = "Claude Code"
+
+# The model that suggests which pings need a reply, by the AI's own name; Devin's carry the
+# thinking level, such as "claude-opus-5-5-medium". "" runs the AI's default model.
+# judge_model = ""
+
+# The model that drafts a reply, named the same way. "" runs the AI's default model.
+# draft_model = ""

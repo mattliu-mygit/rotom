@@ -535,6 +535,31 @@ mod tests {
         assert!(!context.chars().any(char::is_control));
     }
 
+    /// examples/request-choice.json is what the Request tab's picker writes: a new request starts
+    /// on its AI and model, and every AI's choice in it is one a request can run.
+    #[test]
+    fn the_example_request_choice_starts_a_request_on_its_ai_and_model() {
+        let state = tempfile::tempdir().unwrap();
+        let example = include_str!("../examples/request-choice.json");
+        fs::write(state.path().join(state::REQUEST_CHOICE), example).unwrap();
+        let next = next_choice(state.path()).unwrap();
+        assert_eq!(next.ai, Ai::Codex);
+        assert_eq!(next.model.as_deref(), Some("gpt-5.5"));
+        assert_eq!(next.effort.as_deref(), Some("high"));
+
+        let chosen = chosen_file(state.path()).unwrap();
+        assert_eq!(chosen.models.len(), 3);
+        for (ai, picked) in chosen.models {
+            let choice = Choice {
+                ai: serde_json::from_value(serde_json::json!(ai)).unwrap(),
+                model: picked.model,
+                effort: picked.effort,
+                context_budget: picked.context_budget,
+            };
+            assert_eq!(unrunnable(&choice), None, "{ai}");
+        }
+    }
+
     #[test]
     fn a_requests_settings_choose_its_ai_and_model() {
         let settings = serde_json::json!({"ai": "devin", "model": "m", "context_budget": 600000});

@@ -186,3 +186,49 @@ pub fn save(state: &Path, changes_json: &str) -> Result<Value> {
     }
     Ok(Value::Object(with_defaults(&file.json())))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    const EXAMPLE: &str = include_str!("../examples/settings.toml");
+
+    /// examples/settings.toml loads as Rotom's settings, names every setting the schema has, and
+    /// shows each it leaves commented out with the schema's default.
+    #[test]
+    fn the_example_settings_load_and_show_every_setting_with_its_default() {
+        let state = tempfile::tempdir().unwrap();
+        fs::write(state.path().join(state::SETTINGS), EXAMPLE).unwrap();
+        let loaded = load(state.path()).unwrap();
+        assert_eq!(loaded.workspace_url, "https://example.slack.com");
+        assert_eq!(loaded.devin_url, "https://example.devinenterprise.com");
+        assert_eq!(loaded.devin_org.as_deref(), Some("org-example123"));
+
+        // The commented-out settings, uncommented, are the defaults.
+        let commented: Vec<&str> = (EXAMPLE.lines())
+            .filter_map(|line| line.strip_prefix("# "))
+            .filter(|line| {
+                line.split_once(" = ")
+                    .is_some_and(|(key, _)| !key.contains(' '))
+            })
+            .collect();
+        let path = state.path().join("commented.toml");
+        fs::write(&path, commented.join("\n")).unwrap();
+        let commented = settings::Settings::read(&path).unwrap().json();
+        let defaults = with_defaults(&Value::Null);
+        for (key, value) in commented.as_object().unwrap() {
+            assert_eq!(Some(value), defaults.get(key), "{key}");
+        }
+
+        let file = settings::Settings::read(&state.path().join(state::SETTINGS)).unwrap();
+        let set = file.json();
+        for key in schema()["properties"].as_object().unwrap().keys() {
+            assert!(
+                set.get(key).is_some() || commented.get(key).is_some(),
+                "examples/settings.toml doesn't show {key}"
+            );
+        }
+    }
+}

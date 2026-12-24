@@ -151,3 +151,20 @@ fn test_secret(path: &std::path::Path, account: &str) -> Result<Option<String>> 
         .map_err(|error| format!("{} is not JSON: {error}", path.display()))?;
     Ok(secrets[account].as_str().map(str::to_owned))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// examples/README.md, which says how to set up the secrets, names the Keychain service and
+    /// each account Rotom reads, and the command that adds one.
+    #[test]
+    fn the_examples_name_every_secret_rotom_reads() {
+        let readme = include_str!("../examples/README.md");
+        for account in [SLACK_TOKEN, SLACK_COOKIE, DEVIN_TOKEN] {
+            assert!(readme.contains(&format!("| `{account}` |")), "{account}");
+        }
+        assert!(readme.contains(&add_command(SLACK_TOKEN)));
+        assert!(readme.contains(&format!("<state>/{}/", state::SECRETS)));
+    }
+}

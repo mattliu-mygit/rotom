@@ -48,6 +48,9 @@ rewrites it, and `cargo test` fails while it is stale.
   instance, it has no Keychain, `open`, or Cua Driver: Open, Sign in to Devin, Devin's pages in
   Chrome, and requests refuse, saying why. `src/state.rs` also names the cache folder,
   `$XDG_CACHE_HOME/rotom`, for what Rotom makes again (the AIs' model lists, Devin's page reads).
+- `examples/`: scrubbed examples of what a user sets up, the settings, the Request tab's
+  `request-choice.json`, and the secrets' names, each loaded by a test; `examples/README.md` lists
+  them.
 - `tests/blackbox/`: the real binary against a throwaway `XDG_STATE_HOME` and `HOME`, with fake
   Slack and Devin APIs on 127.0.0.1 and stand-ins on `PATH` for the agent CLIs (eevee's), `gh`,
   `open`, and `cua-driver`; no test reads the Keychain or the real state folder.
