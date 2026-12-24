@@ -32,6 +32,10 @@ const ACTIONS: Record<string, string> = {
   request: "Ran your request",
 };
 
+/** A log entry's key in a list, so a list read again keeps its rows: the log has no ids, and an
+ * entry is its time, action, and task. */
+export const entryKey = (entry: LogEntry) => `${entry.at} ${entry.action} ${entry.task ?? ""}`;
+
 /** What a log entry says Rotom did, such as "Sent", or "Send failed: <why>". */
 export function entryWords(entry: LogEntry): string {
   if (entry.ok) return ACTIONS[entry.action] ?? entry.action;

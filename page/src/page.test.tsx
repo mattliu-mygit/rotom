@@ -132,6 +132,19 @@ describe("a task's page", () => {
     expect(within(container).getByRole("button", { name: "Send…" })).toBeInTheDocument();
   });
 
+  it("keeps the same links and history rows when Rotom's files change and the task is read again", async () => {
+    const fake = rotom([readySwap], logOf([]), { [readySwap.id]: [entry("send", readySwap.id, false, "Slack said ratelimited")] });
+    const { host, container } = renderWithFakeHost({ actions: fake.actions, openOnReady: `/tasks/${readySwap.id}` });
+    const link = (await within(container).findByText("→ https://github.com/o/r/pull/7")).closest("li");
+    const history = within(container).getByText(/Send failed: Slack said ratelimited/).closest("li");
+    const reads = fake.counts.task;
+    host.send({ type: "changed", files: [`tasks/${readySwap.id}.json`] });
+    await waitFor(() => expect(fake.counts.task).toBeGreaterThan(reads));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(container).getByText("→ https://github.com/o/r/pull/7").closest("li")).toBe(link);
+    expect(within(container).getByText(/Send failed: Slack said ratelimited/).closest("li")).toBe(history);
+  });
+
   it("shows a ping's text as text", async () => {
     const { container } = renderWithFakeHost({ actions: rotom([openPing]).actions, openOnReady: `/tasks/${openPing.id}` });
     await within(container).findByRole("heading", { level: 1, name: openPing.row.title });

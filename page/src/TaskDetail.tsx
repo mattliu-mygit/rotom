@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
 import { ArrowLeftIcon, Button, formatLocalTime, StatusDot } from "solid-ditto";
-import type { TaskView } from "./api.gen";
-import { entryWords, reasonWords, slackTime } from "./format";
+import type { DevinLink, TaskView } from "./api.gen";
+import { entryKey, entryWords, reasonWords, slackTime } from "./format";
 import { Draft } from "./Draft";
 import { RowActions } from "./RowActions";
 import type { PageStore } from "./store";
@@ -99,11 +99,11 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
               <section aria-labelledby="links">
                 <h2 id="links">Devin links</h2>
                 <ul class="r-links">
-                  <For each={shown().task.links}>
+                  <For each={shown().task.links} keyed={(link: DevinLink) => link.url}>
                     {(link) => (
                       <li>
-                        <span class="r-mono">{link.url}</span>
-                        <span class="r-mono">{link.prs.length > 0 ? `→ ${link.prs.join(", ")}` : "→ no pull request found"}</span>
+                        <span class="r-mono">{link().url}</span>
+                        <span class="r-mono">{link().prs.length > 0 ? `→ ${link().prs.join(", ")}` : "→ no pull request found"}</span>
                       </li>
                     )}
                   </For>
@@ -116,10 +116,10 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
                 <li>
                   <span class="r-time">{formatLocalTime(shown().task.created_at)}</span> Found by a poll
                 </li>
-                <For each={shown().history}>
+                <For each={shown().history} keyed={entryKey}>
                   {(entry) => (
-                    <li data-failed={entry.ok ? undefined : ""}>
-                      <span class="r-time">{formatLocalTime(entry.at)}</span> {entryWords(entry)}
+                    <li data-failed={entry().ok ? undefined : ""}>
+                      <span class="r-time">{formatLocalTime(entry().at)}</span> {entryWords(entry())}
                     </li>
                   )}
                 </For>
