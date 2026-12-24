@@ -102,7 +102,7 @@ fn bin_rotom_says_how_to_build_the_binary_when_it_is_missing() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("libexec/rotom is missing")
-            && stderr.contains("cargo build --release && mkdir -p libexec"),
+            && stderr.contains("build it with scripts/install-local"),
         "{stderr}"
     );
 }
