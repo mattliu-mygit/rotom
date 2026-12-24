@@ -99,28 +99,9 @@ pub fn text(stored: &Stored) -> &str {
         .unwrap_or_default()
 }
 
-/// The AI a request made before Rotom chose models names in its chat's settings, as the `ai`
-/// setting does, such as `Claude Code`; such a request ran that AI at its CLI's default model.
-fn legacy(name: &str) -> Option<Ai> {
-    match name {
-        "Claude Code" => Some(Ai::Claude),
-        "Devin" => Some(Ai::Devin),
-        "Codex CLI" => Some(Ai::Codex),
-        _ => None,
-    }
-}
-
 /// The AI, model, effort, and context size a request's chat `settings` choose
-/// ([`eevee_chat::choice`]), reading an earlier request's AI name too ([`legacy`]).
+/// ([`eevee_chat::choice`]).
 pub fn choice_of(settings: &serde_json::Value) -> Result<Choice> {
-    if let Some(ai) = settings["ai"].as_str().and_then(legacy) {
-        return Ok(Choice {
-            ai,
-            model: None,
-            effort: None,
-            context_budget: None,
-        });
-    }
     Choice::of(settings)?
         .ok_or_else(|| format!("the request's settings {settings} choose no AI Rotom knows"))
 }
@@ -555,14 +536,12 @@ mod tests {
     }
 
     #[test]
-    fn a_request_from_before_models_runs_its_ai_at_the_default() {
-        let old = choice_of(&serde_json::json!({"ai": "Codex CLI"})).unwrap();
-        assert_eq!((old.ai, old.model), (Ai::Codex, None));
-        let new = serde_json::json!({"ai": "devin", "model": "m", "context_budget": 600000});
-        let new = choice_of(&new).unwrap();
-        assert_eq!(new.ai, Ai::Devin);
-        assert_eq!(new.model.as_deref(), Some("m"));
-        assert_eq!(new.context_budget, Some(600_000));
+    fn a_requests_settings_choose_its_ai_and_model() {
+        let settings = serde_json::json!({"ai": "devin", "model": "m", "context_budget": 600000});
+        let choice = choice_of(&settings).unwrap();
+        assert_eq!(choice.ai, Ai::Devin);
+        assert_eq!(choice.model.as_deref(), Some("m"));
+        assert_eq!(choice.context_budget, Some(600_000));
         assert!(choice_of(&serde_json::json!({"ai": "Gemini"})).is_err());
     }
 }
