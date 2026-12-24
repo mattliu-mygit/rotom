@@ -60,7 +60,16 @@ fn status(state: &Path) -> Status {
     };
     blockers.extend(signin::blocker(state));
     blockers.extend(pings_blocker(state));
-    let mut items = items(state);
+    let mut items = items(state).unwrap_or_else(|error| {
+        blockers.push(Blocker {
+            id: "tasks".into(),
+            title: format!("Rotom can't read its tasks: {error}"),
+            dot: Dot::Error,
+            route: "/".into(),
+            action: None,
+        });
+        Vec::new()
+    });
     // The running request first, so the 50-item limit never leaves it out.
     if let Some(item) = request_item(state) {
         items.insert(0, item);
@@ -141,8 +150,8 @@ fn request_item(state: &Path) -> Option<Item> {
 /// The tasks as rows: those that need Matt first, then open pings, then done ones, each newest
 /// first. It reads every task file on each status, which is fine for hundreds; prune old done
 /// tasks once there are thousands.
-fn items(state: &Path) -> Vec<Item> {
-    let mut tasks = tasks::all(state);
+fn items(state: &Path) -> Result<Vec<Item>> {
+    let mut tasks = tasks::all(state)?;
     tasks.sort_by(|a, b| {
         // As each row shows it: a stopped draft is ready or open again.
         let tier = |task: &Task| match crate::draft::acting_state(task) {
@@ -156,7 +165,7 @@ fn items(state: &Path) -> Vec<Item> {
             .then_with(|| b.updated_at.cmp(&a.updated_at))
             .then_with(|| b.ts.cmp(&a.ts))
     });
-    tasks.iter().map(item).collect()
+    Ok(tasks.iter().map(item).collect())
 }
 
 /// The row of `task`: its group, title, detail, dot, and actions, which the page's digest shows too

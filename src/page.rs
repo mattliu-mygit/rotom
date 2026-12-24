@@ -17,7 +17,7 @@ pub fn tasks() -> Result<()> {
     let state = state::dir()?;
     print(&TasksResponse {
         format: 1,
-        tasks: newest_first(tasks::all(&state))
+        tasks: newest_first(tasks::all(&state)?)
             .iter()
             .map(TaskView::from)
             .collect(),

@@ -235,18 +235,50 @@ pub fn write(state: &Path, task: &Task) -> Result<()> {
         .map_err(|error| format!("can't write {}: {error}", path.display()))
 }
 
-/// Every task Rotom can read, in no order; a file it can't read is left out.
-pub fn all(state: &Path) -> Vec<Task> {
-    let Ok(entries) = fs::read_dir(state.join(state::TASKS)) else {
-        return Vec::new();
+/// Every task, in no order; none while `tasks/` doesn't exist. Fails on a task file Rotom can't
+/// read or parse, rather than act as if that task were gone: a poll would then add it again, and
+/// its row would vanish without a word.
+pub fn all(state: &Path) -> Result<Vec<Task>> {
+    let folder = state.join(state::TASKS);
+    let entries = match fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("can't read {}: {error}", folder.display())),
     };
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
-        .filter_map(|path| serde_json::from_str(&fs::read_to_string(path).ok()?).ok())
-        .collect()
+    let mut tasks = Vec::new();
+    for entry in entries {
+        let path = entry
+            .map_err(|error| format!("can't read {}: {error}", folder.display()))?
+            .path();
+        if path.extension().is_none_or(|extension| extension != "json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path)
+            .map_err(|error| format!("can't read {}: {error}", path.display()))?;
+        let task = serde_json::from_str(&text)
+            .map_err(|error| format!("{} is not a task: {error}", path.display()))?;
+        tasks.push(task);
+    }
+    Ok(tasks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_is_empty_without_a_tasks_folder_and_fails_on_a_file_it_cant_parse() {
+        let state = tempfile::tempdir().unwrap();
+        assert!(all(state.path()).unwrap().is_empty());
+
+        let folder = state.path().join(state::TASKS);
+        fs::create_dir_all(&folder).unwrap();
+        // A write a crash left half done is skipped: it isn't a .json file yet.
+        fs::write(folder.join(".ping-C1.json.a1b2c3"), "{").unwrap();
+        assert!(all(state.path()).unwrap().is_empty());
+
+        fs::write(folder.join("ping-C1.json"), "{").unwrap();
+        let error = all(state.path()).unwrap_err();
+        assert!(error.contains("ping-C1.json is not a task"), "{error}");
+    }
 }

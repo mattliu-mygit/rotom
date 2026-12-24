@@ -255,6 +255,7 @@ fn add_pings(
     // A reply Rotom sent as Matt is no ping, whichever task sent it: a reply to a top-level
     // mention starts a thread whose task isn't the mention's.
     let sent: HashSet<String> = tasks::all(state)
+        .map_err(|error| (0, slack::Error::Failed(error)))?
         .into_iter()
         .filter_map(|task| task.reply_ts)
         .collect();
@@ -323,7 +324,7 @@ fn close_read(
     threads: bool,
     now: Timestamp,
 ) -> Result<()> {
-    for mut task in tasks::all(state) {
+    for mut task in tasks::all(state)? {
         let read_whole = match task.reason {
             Some(Reason::Thread) => activity && threads,
             _ => activity,
@@ -429,7 +430,7 @@ fn look_up(task: &mut Task, lookup: &mut Lookup) {
 /// Looks the failed tasks of the last `RETRY_FOR` up again, so adding the Devin token, signing in
 /// to Devin, or a session opening its pull request, fixes them at the next poll.
 fn retry_failed(state: &Path, lookup: &mut Lookup, now: Timestamp) -> Result<()> {
-    for mut task in tasks::all(state) {
+    for mut task in tasks::all(state)? {
         let recent = task
             .created_at
             .parse::<Timestamp>()

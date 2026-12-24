@@ -79,3 +79,27 @@ fn unreadable_settings_show_as_a_blocker() {
         "{blocker}"
     );
 }
+
+#[test]
+fn a_task_file_rotom_cant_parse_shows_as_a_blocker() {
+    let rotom = Rotom::new();
+    let tasks = rotom.state.join("tasks");
+    fs::create_dir_all(&tasks).unwrap();
+    fs::write(tasks.join("ping-C1-1700000000-000100.json"), "{").unwrap();
+    let status = rotom.checked_status();
+    let blocker = &status["blockers"][0];
+    assert_eq!(blocker["id"], "tasks");
+    assert_eq!(blocker["dot"], "error");
+    assert!(
+        blocker["title"]
+            .as_str()
+            .unwrap()
+            .contains("ping-C1-1700000000-000100.json is not a task"),
+        "{blocker}"
+    );
+
+    let out = rotom.run(&["tasks"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("is not a task"), "{stderr}");
+}
