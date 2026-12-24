@@ -80,6 +80,13 @@ your Devin token. A request's agent is the exception: it acts in Chrome and Slac
 as you included, without asking first. Anything else its CLI asks about, such as a shell command,
 waits for your answer on Rotom's page, which Prompting Time also asks you to confirm.
 
+## A skill for agents
+
+[`skills/use-rotom/SKILL.md`](skills/use-rotom/SKILL.md) tells an agent how to read your pings,
+draft replies, and prepare sends with Rotom's actions while leaving every send to your
+confirmation. Link its folder into `~/.agents/skills` or `~/.claude/skills` to give it to your
+agents.
+
 ## Examples
 
 [`examples/README.md`](examples/README.md) explains each example file, where it goes, and the
