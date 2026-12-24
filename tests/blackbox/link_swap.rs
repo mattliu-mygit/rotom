@@ -77,6 +77,32 @@ fn every_file(folder: &Path) -> Vec<(String, String)> {
 }
 
 #[test]
+fn send_run_from_a_shell_rather_than_prompting_time_changes_nothing() {
+    let World {
+        rotom,
+        slack,
+        devin,
+    } = world();
+    devin.session("aaa111", &[PR_7]);
+    let text = "Fixed in <https://app.devin.ai/sessions/aaa111|the session>, please review";
+    let ts = slack.post(&TEAM, 5, text);
+    assert_eq!(rotom.poll_once()["added"], 1, "{}", rotom.log());
+    let id = format!("swap-{}-{}", TEAM.id, ts.replace('.', "-"));
+    let (_, fingerprint) = print(&rotom, &id);
+
+    // An agent in a terminal carries no EEVEE_CHAT_AGENT, but its shell isn't Prompting Time.
+    let (code, error) = rotom.in_a_shell(&["send", "--item", &id, "--expect", &fingerprint]);
+    assert_eq!(code, Some(1), "{error}");
+    assert!(
+        error.contains("only Prompting Time's confirmation runs this; nothing ran"),
+        "{error}"
+    );
+    assert!(slack.calls("chat.update").is_empty());
+    assert_eq!(slack.text(&ts), text);
+    assert_eq!(items(&rotom)[0]["group"], "ready");
+}
+
+#[test]
 fn a_poll_makes_a_ready_row_and_send_edits_the_message_once_confirmed() {
     let World {
         rotom,

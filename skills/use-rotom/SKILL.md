@@ -14,9 +14,10 @@ Prompting Time.
 ## Safety rules (read first)
 
 - **Never run a confirm action with `--expect`**: `send` and `request-answer`. Prompting Time adds
-  `--expect <fingerprint>` itself after the user confirms. Rotom refuses `--expect` only when
-  `EEVEE_CHAT_AGENT` is set, which your shell may not set, so that refusal may not protect you:
-  this rule does. Never unset that variable.
+  `--expect <fingerprint>` itself after the user confirms. Rotom refuses `--expect` unless
+  Prompting Time runs it ("only Prompting Time's confirmation runs this; nothing ran") and when
+  `EEVEE_CHAT_AGENT` is set. Those refusals stop a mistake, not you: this rule does. Never unset
+  that variable or set `PROMPTING_TIME_PLUGIN_TEST_CONFIRM`.
 - **Never post, edit, or react in Slack another way**: no Slack Web API calls with the user's
   session, no driving Slack or Chrome yourself.
 - **Never read or print the secrets.** They are the Keychain items under service `rotom` (on Linux,

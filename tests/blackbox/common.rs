@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use eevee::registry::Cli;
 use eevee_os::agent::AGENT_VAR;
 use eevee_os::spawn::Spawn;
+use prompting_time_plugin::confirm::TEST_CONFIRM_VAR;
 use serde_json::Value;
 
 pub struct Rotom {
@@ -105,6 +106,9 @@ impl Rotom {
             .env_remove("PROMPTING_TIME_PROGRESS")
             // Set when an agent in an eevee chat runs these tests; `as_agent` sets it.
             .env_remove(AGENT_VAR)
+            // Lets a confirm action's `--expect` run with the test as its parent, where Prompting
+            // Time would be; `in_a_shell` removes it.
+            .env(TEST_CONFIRM_VAR, "1")
             .env("ROTOM_TEST_SECRETS", self.root.join("secrets.json"))
             .env("ROTOM_TEST_SLACK_URL", &self.slack_url)
             .env("ROTOM_TEST_DEVIN_URL", &self.devin_url)
@@ -283,6 +287,16 @@ impl Rotom {
             .env(AGENT_VAR, "0123456789abcdef0123456789abcdef"))
         .output_locked()
         .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.code(), stderr)
+    }
+
+    /// Runs `args` as an agent in a terminal would from its shell: not under Prompting Time and
+    /// without eevee-chat's variable. Returns its exit code and stderr.
+    pub fn in_a_shell(&self, args: &[&str]) -> (Option<i32>, String) {
+        let out = (self.command(args).env_remove(TEST_CONFIRM_VAR))
+            .output_locked()
+            .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         (out.status.code(), stderr)
     }

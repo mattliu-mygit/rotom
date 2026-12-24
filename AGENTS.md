@@ -120,6 +120,9 @@ Every product moves to the same eevee commit and Ditto version in one pass.
   stand-ins such as `example.slack.com` and `example.devinenterprise.com`.
 - **Only a confirmed action changes Slack.** `send` posts or edits only after Prompting Time's
   confirmation (`--print`, then `--expect <fingerprint>`), and `request-answer` answers an agent
-  only the same way; both refuse `--expect` from a process an agent started. A request's agent
+  only the same way; both refuse `--expect` from a process an agent started and from any process
+  whose parent isn't Prompting Time (`prompting-time-plugin`'s check, which is why `bin/rotom`
+  `exec`s the binary). The black-box tests stand in for Prompting Time with
+  `PROMPTING_TIME_PLUGIN_TEST_CONFIRM=1`, which only a debug build reads. A request's agent
   may act in Chrome and Slack without asking, which Matt accepted; anything else its CLI asks
   about waits for his confirmed answer.
