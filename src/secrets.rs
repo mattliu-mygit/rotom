@@ -1,7 +1,7 @@
 //! The secrets Rotom reads, by account: on a Mac, generic passwords in the macOS Keychain under
-//! the service `rotom`, which Matt copies in by hand with
-//! `security add-generic-password -U -s rotom -a <account> -w` (which prompts for the value, so it
-//! never sits on a command line), read in-process through Security.framework. Off macOS, such as
+//! the service `rotom`, which you copy in with the command `add_command` gives (it pipes the value
+//! from the clipboard into `security -i`, so it never sits on a command line), read in-process
+//! through Security.framework. Off macOS, such as
 //! on Prompting Time's cloud instance, there is no Keychain: each secret is the file
 //! `<state>/secrets/<account>`, which only Rotom's user may read (mode 600). Rotom never writes a
 //! secret to a file, an argument, or a log.
