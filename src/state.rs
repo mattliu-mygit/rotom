@@ -65,18 +65,9 @@ pub fn dir() -> crate::Result<PathBuf> {
     eevee_os::dirs::state_dir(NAME, None).map_err(|error| error.to_string())
 }
 
-/// The cache folder: `$XDG_CACHE_HOME/rotom` when that is an absolute path, else
+/// The cache folder, from eevee-os: `$XDG_CACHE_HOME/rotom` when that is an absolute path, else
 /// `~/.cache/rotom`, on macOS too, as the state folder is. Fails rather than guess when `HOME` is
 /// unset.
 pub fn cache() -> crate::Result<PathBuf> {
-    let set = |var: &str| {
-        std::env::var_os(var)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(cache) = set("XDG_CACHE_HOME").filter(|path| path.is_absolute()) {
-        return Ok(cache.join(NAME));
-    }
-    let home = set("HOME").ok_or("HOME is not set, so Rotom's cache folder can't be found")?;
-    Ok(home.join(".cache").join(NAME))
+    eevee_os::dirs::cache_dir(NAME).map_err(|error| error.to_string())
 }
