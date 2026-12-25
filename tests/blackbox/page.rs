@@ -1,6 +1,6 @@
-//! The page's read actions: `tasks` lists every task newest first with its row, `task --item`
-//! gives one with its history from the action log, and `log` the log's newest 500 entries. Rows'
-//! routes open a task's page.
+//! The page's read actions: `tasks` lists every task newest first with its row, and how Rotom
+//! polls for the page's header; `task --item` gives one with its history from the action log, and
+//! `log` the log's newest 500 entries. Rows' routes open a task's page.
 
 use std::fs;
 
@@ -46,7 +46,11 @@ fn tasks_lists_every_task_newest_first_with_its_row() {
     let rotom = Rotom::new();
     assert_eq!(
         json_of(&rotom.ok(&["tasks"])),
-        json!({"format": 1, "tasks": []})
+        json!({
+            "format": 1,
+            "tasks": [],
+            "poll": {"running": false, "paused": false, "every_minutes": 10, "next_at": null, "last": null},
+        })
     );
     for minute in 0..60 {
         let id = format!("ping-C1-{minute:02}");
@@ -87,6 +91,42 @@ fn tasks_lists_every_task_newest_first_with_its_row() {
             format!("/tasks/{}", item["id"].as_str().unwrap())
         );
     }
+}
+
+#[test]
+fn tasks_says_how_rotom_polls_for_the_pages_header() {
+    let rotom = Rotom::new();
+    rotom.ok(&["pause"]);
+    let poll = || json_of(&rotom.ok(&["tasks"]))["poll"].clone();
+    assert_eq!(poll()["paused"], true);
+    assert_eq!(poll()["running"], false);
+
+    let _running = rotom.start();
+    rotom.ok(&["round"]);
+    wait_for("round's poll", || rotom.last_poll().is_some());
+    wait_for("the next poll's time", || {
+        rotom.state.join("next-poll").exists()
+    });
+    let polled = poll();
+    assert_eq!(polled["running"], true);
+    assert_eq!(polled["paused"], true);
+    assert_eq!(polled["every_minutes"], 10);
+    let next_at = polled["next_at"].as_str().unwrap();
+    assert!(next_at.ends_with('Z'), "RFC 3339 in UTC: {next_at}");
+    let last = rotom.last_poll().unwrap();
+    assert_eq!(polled["last"]["at"], last["at"]);
+    assert_eq!(polled["last"]["trigger"], "round");
+    assert_eq!(
+        polled["last"]["added"],
+        last.get("added").cloned().unwrap_or(Value::Null)
+    );
+    assert_eq!(
+        polled["last"]["error"],
+        last.get("error").cloned().unwrap_or(Value::Null)
+    );
+
+    rotom.ok(&["resume"]);
+    assert_eq!(poll()["paused"], false);
 }
 
 #[test]

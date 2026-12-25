@@ -17,7 +17,7 @@ export function Draft(props: { task: TaskView; store: PageStore }) {
   const where = () => (props.task.thread_ts !== null || props.task.reason !== "dm" ? `in the thread in ${props.task.channel_label}` : `in ${props.task.channel_label}`);
   return (
     <section class="r-draft" aria-labelledby="draft">
-      <h2 id="draft">Draft reply</h2>
+      <h3 id="draft">Draft reply</h3>
       <Textarea label="Draft reply" grow rows={4} value={text()} disabled={busy()} onInput={(event) => props.store.edit(id(), event.currentTarget.value, props.task.draft)} />
       <p class="r-quiet">
         Send posts it as you {where()}, with the last line "sent by Rotom AI".{edited() ? " You have unsaved changes." : ""}

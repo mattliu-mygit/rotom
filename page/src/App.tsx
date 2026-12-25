@@ -1,6 +1,7 @@
 import { Match, Show, Switch } from "solid-js";
 import { Tabs } from "solid-ditto";
 import { Digest } from "./Digest";
+import { Header } from "./Header";
 import { Log } from "./Log";
 import { Request } from "./Request";
 import { placeOf, type PageStore } from "./store";
@@ -12,9 +13,10 @@ const TABS = [
   { value: "log", label: "Log" },
 ];
 
-/** Rotom's page: the digest at "/", a task at "/tasks/<id>" (which Prompting Time opens from a
- * row), requests to the agent at "/request" (and "/request/<id>", a request's row), and the action
- * log at "/log". Prompting Time's `open {route}` picks what shows. */
+/** Rotom's page: its header (how Rotom polls, Poll now, Pause), then the digest at "/", a task at
+ * "/tasks/<id>" (which Prompting Time opens from a row), requests to the agent at "/request" (and
+ * "/request/<id>", a request's row), and the action log at "/log". Prompting Time's
+ * `open {route}` picks what shows. */
 export function App(props: { store: PageStore }) {
   const place = () => placeOf(props.store.state.route);
   const taskId = () => {
@@ -24,7 +26,8 @@ export function App(props: { store: PageStore }) {
   return (
     // The Request tab fills the page's height, its chat scrolling in its own box; the others grow
     // with their content.
-    <div class="r-page" data-fill={place().kind === "request" ? "" : undefined}>
+    <main class="r-page" data-fill={place().kind === "request" ? "" : undefined}>
+      <Header store={props.store} />
       <Tabs label="Rotom" tabs={TABS} value={place().kind === "log" || place().kind === "request" ? place().kind : "digest"} onChange={(value) => props.store.open(value === "log" ? "/log" : value === "request" ? "/request" : "/")}>
         <Show when={props.store.state.loadError}>
           {(error) => (
@@ -48,6 +51,6 @@ export function App(props: { store: PageStore }) {
           </Match>
         </Switch>
       </Tabs>
-    </div>
+    </main>
   );
 }

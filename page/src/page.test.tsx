@@ -134,7 +134,7 @@ describe("a task's page", () => {
     const swap = { ...readySwap, problem: "Slack said ratelimited" };
     const fake = rotom([swap], logOf([]), { [swap.id]: [entry("send", swap.id, false, "Slack said ratelimited")] });
     const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: `/tasks/${swap.id}` });
-    await within(container).findByRole("heading", { level: 1, name: swap.row.title });
+    await within(container).findByRole("heading", { level: 2, name: swap.row.title });
     expect(container.textContent).toContain("→ https://github.com/o/r/pull/7");
     expect(container.textContent).toContain("→ no pull request found");
     expect(within(container).getByText("Slack said ratelimited", { selector: ".r-problem" })).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe("a task's page", () => {
 
   it("shows a ping's text as text", async () => {
     const { container } = renderWithFakeHost({ actions: rotom([openPing]).actions, openOnReady: `/tasks/${openPing.id}` });
-    await within(container).findByRole("heading", { level: 1, name: openPing.row.title });
+    await within(container).findByRole("heading", { level: 2, name: openPing.row.title });
     expect(container.querySelector(".r-text")?.textContent).toBe(openPing.text);
     expect(container.querySelector(".r-text *")).toBeNull();
     expect(container.textContent).toContain("Mentioned you");
@@ -167,7 +167,7 @@ describe("a task's page", () => {
   it("opens from a digest row and goes back", async () => {
     const { container } = renderWithFakeHost({ actions: rotom([openPing, readySwap]).actions });
     fireEvent.click(await within(container).findByRole("button", { name: new RegExp(openPing.row.title.replace(/[()]/g, "\\$&")) }));
-    await within(container).findByRole("heading", { level: 1, name: openPing.row.title });
+    await within(container).findByRole("heading", { level: 2, name: openPing.row.title });
     fireEvent.click(within(container).getByRole("button", { name: "Digest" }));
     await within(container).findByText(readySwap.row.title);
   });
@@ -407,7 +407,7 @@ describe("the log", () => {
     expect(within(container).getByText("Read in Slack, so moved to Done")).toBeInTheDocument();
     expect(within(container).getByRole("button", { name: "ping-gone" })).toBeInTheDocument();
     fireEvent.click(within(container).getByRole("button", { name: readySwap.row.title }));
-    await within(container).findByRole("heading", { level: 1, name: readySwap.row.title });
+    await within(container).findByRole("heading", { level: 2, name: readySwap.row.title });
   });
 
   it("opens from its tab", async () => {

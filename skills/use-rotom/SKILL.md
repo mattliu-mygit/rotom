@@ -62,6 +62,9 @@ bin/rotom log | jq '.entries[:20]'
 - `suggestion.action` is `reply` or `none`, with `why`: the AI's guess whether the ping needs a
   reply. `row.group` is where the row shows, such as `suggested` or `ready`.
 - `permalink` is the Slack link. `bin/rotom open --item <id>` opens it in Slack on a Mac.
+- `poll` (beside `tasks`) says how Rotom polls: `running`, `paused`, `every_minutes`, `next_at`
+  (RFC 3339), and `last`, the last poll's `at`, `trigger` (`schedule` or `round`), `added` (new
+  tasks; null when it couldn't read Slack), and `error`.
 
 Rotom marks nothing read in Slack, and a ping comes back to Pings when a newer message arrives in
 its thread or DM.

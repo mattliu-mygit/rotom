@@ -1,14 +1,17 @@
 //! The page's read actions, which print the JSON `page_types.rs` describes and read files only:
-//! `tasks` (every task, newest first), `task --item <id>` (one task with its entries in the action
-//! log), and `log` (the action log's newest `LOG_LIMIT` entries, newest first).
+//! `tasks` (every task, newest first, and how Rotom polls), `task --item <id>` (one task with its
+//! entries in the action log), and `log` (the action log's newest `LOG_LIMIT` entries, newest first).
 
+use std::fs;
 use std::path::Path;
 
+use jiff::Timestamp;
+use prompting_time_plugin::{RUN_LOCK, run_lock};
 use serde::Serialize;
 
-use crate::page_types::{LogResponse, TaskResponse, TaskView, TasksResponse};
+use crate::page_types::{LogResponse, PollView, TaskResponse, TaskView, TasksResponse};
 use crate::tasks::{self, Task};
-use crate::{Result, log, state};
+use crate::{Result, log, settings, state};
 
 /// The most entries `log` prints, newest first; the page says when the log holds more.
 pub const LOG_LIMIT: usize = 500;
@@ -21,7 +24,26 @@ pub fn tasks() -> Result<()> {
             .iter()
             .map(TaskView::from)
             .collect(),
+        poll: poll_view(&state),
     })
+}
+
+/// How Rotom polls, from the files `rotom run`, `pause`, and the settings keep, as `status` reads
+/// them; an unreadable `next-poll` or `last-poll` is None, as before the first poll.
+fn poll_view(state: &Path) -> PollView {
+    let every_minutes = settings::load(state)
+        .map(|settings| settings.poll_minutes)
+        .unwrap_or_else(|_| settings::Settings::default().poll_minutes);
+    let read = |name: &str| fs::read_to_string(state.join(name)).ok();
+    PollView {
+        running: run_lock::holder(state, RUN_LOCK, state::NAME).is_some(),
+        paused: state.join(state::PAUSED).exists(),
+        every_minutes,
+        next_at: read(state::NEXT_POLL)
+            .and_then(|text| text.trim().parse::<Timestamp>().ok())
+            .map(|at| at.to_string()),
+        last: read(state::LAST_POLL).and_then(|text| serde_json::from_str(text.trim()).ok()),
+    }
 }
 
 pub fn task(id: &str) -> Result<()> {

@@ -8,6 +8,15 @@ export function slackTime(ts: string): string {
   return Number.isFinite(seconds) ? new Date(seconds * 1000).toLocaleString(undefined, DATE_TIME) : ts;
 }
 
+/** An RFC 3339 time in local time: its clock time when it falls today, such as "1:40 PM", else
+ * with its date, such as "Dec 18, 1:40 PM". An unreadable time comes back as it is. */
+export function clockTime(at: string, now = new Date()): string {
+  const time = new Date(at);
+  if (Number.isNaN(time.getTime())) return at;
+  const today = time.toDateString() === now.toDateString();
+  return time.toLocaleString(undefined, today ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 const REASONS: Record<PingReason, string> = {
   mention: "Mentioned you",
   group_mention: "Mentioned a group you're in",

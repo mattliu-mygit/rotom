@@ -1,12 +1,14 @@
 import { createFakeHost } from "solid-ditto/plugin-page";
 import type { ChatItem } from "solid-ditto/chat";
-import { draftedPing, entry, failedSwap, logOf, openPing, readySwap, requestAnswer, suggestedPing, tasksOf, workingItems } from "../src/fixtures";
+import type { PollView } from "../src/api.gen";
+import { draftedPing, entry, failedSwap, logOf, openPing, pollingAs, readySwap, requestAnswer, suggestedPing, workingItems } from "../src/fixtures";
 
 // Shows the page as Prompting Time will: in an iframe sandboxed to scripts only, so the page talks
 // to this window through postMessage alone, here with a fake host that answers from the fixtures.
 // ?route=/request (or /log, /tasks/<id>) opens that view; ?theme=dark or ?theme=light sets the
 // theme; ?long=1 gives the request a long conversation ending in an approval; ?state=empty shows
-// no request yet. Nothing here is real data.
+// no request yet; ?poll=paused, ?poll=stopped, or ?poll=failed sets how Rotom polls. Nothing here
+// is real data.
 const frame = document.createElement("iframe");
 frame.title = "Rotom";
 frame.sandbox.add("allow-scripts");
@@ -29,8 +31,20 @@ function longItems(): ChatItem[] {
 
 const request = params.get("state") === "empty" ? { format: 1, request: null, chat: null, running: null, next: { ai: "claude" } } : requestAnswer({ status: "needs_you", items: params.get("long") ? longItems() : workingItems });
 
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const pollParam = params.get("poll");
+let poll: Partial<PollView> = {
+  running: pollParam !== "stopped",
+  paused: pollParam === "paused",
+  next_at: minutesAgo(-6),
+  last: pollParam === "failed" ? { at: minutesAgo(4), trigger: "schedule", added: null, error: "Slack said invalid_auth: copy a new session into the Keychain" } : { at: minutesAgo(4), trigger: "schedule", added: 2, error: null },
+};
+
 const actions: Record<string, (args: string[]) => unknown> = {
-  tasks: () => tasksOf(readySwap, failedSwap, suggestedPing, draftedPing, openPing),
+  tasks: () => pollingAs(poll, readySwap, failedSwap, suggestedPing, draftedPing, openPing),
+  round: () => ((poll = { ...poll, last: { at: new Date().toISOString(), trigger: "round", added: 0, error: null } }), "Rotom is polling now.\n"),
+  pause: () => ((poll = { ...poll, paused: true }), ""),
+  resume: () => ((poll = { ...poll, paused: false }), ""),
   log: () => logOf([entry("send", readySwap.id), entry("redraft", draftedPing.id, false, "the AI didn't answer in time")]),
   task: (args) => ({ format: 1, task: [readySwap, failedSwap, suggestedPing, draftedPing, openPing].find((task) => task.id === args[1]) ?? null, history: [] }),
   "request-view": () => request,

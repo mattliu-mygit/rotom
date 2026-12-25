@@ -24,6 +24,9 @@ export type RowAction = "send" | "reply" | "redraft" | "skip" | "open" | "done";
 /** The actions the page runs on a task: the row actions, and saving a draft. */
 export type TaskAction = RowAction | "edit-draft";
 
+/** The header's actions on Rotom's polls: Poll now, Pause, and Resume. */
+export type PollAction = "round" | "pause" | "resume";
+
 /** The page's actions on a request: starting one, stopping it, answering its agent, and choosing
  * the next one's model. */
 export type RequestAction = "request" | "request-stop" | "request-answer" | "request-choose";
@@ -83,10 +86,11 @@ export function readsFor(files: readonly string[] | null): { tasks: boolean; log
   const isTasks = (file: string) => file.startsWith("tasks/");
   const isLog = (file: string) => under(file, "log.jsonl");
   const isRequest = (file: string) => under(file, "chats", "request-chats", "request-choice.json");
-  const quiet = (file: string) =>
-    under(file, "next-poll", "last-poll", "poll-now", "slack-cursor", "run.lock", "locks", "request.lock", "requests", "secrets", "choices", "devin-pages.json") || file.startsWith("cua");
-  const other = files.some((file) => !isTasks(file) && !isLog(file) && !isRequest(file) && !quiet(file));
-  return { tasks: other || files.some(isTasks), log: other || files.some(isLog), request: other || files.some(isRequest) };
+  // How Rotom polls comes with the tasks (`TasksResponse.poll`).
+  const isPoll = (file: string) => under(file, "next-poll", "last-poll", "paused", "run.lock");
+  const quiet = (file: string) => under(file, "poll-now", "slack-cursor", "locks", "request.lock", "requests", "secrets", "choices", "devin-pages.json") || file.startsWith("cua");
+  const other = files.some((file) => !isTasks(file) && !isPoll(file) && !isLog(file) && !isRequest(file) && !quiet(file));
+  return { tasks: other || files.some((file) => isTasks(file) || isPoll(file)), log: other || files.some(isLog), request: other || files.some(isRequest) };
 }
 
 export interface PageState {
@@ -110,6 +114,9 @@ export interface PageState {
   request: RequestResponse | null;
   /** What became of the last request action, or null before one. */
   requestOutcome: { state: "running" | "done" | "cancelled" | "failed"; action: RequestAction; words: string } | null;
+  /** What became of the header's last Poll now, Pause, or Resume, or null before one, with the
+   * time of the last poll when it ran (`lastAt`), so the header tells when Poll now's poll is done. */
+  pollOutcome: { state: "running" | "done" | "failed"; action: PollAction; words: string; lastAt: string | null } | null;
 }
 
 export type PageStore = ReturnType<typeof createPageStore>;
@@ -124,7 +131,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * number, and an answer older than one already shown, or for a route the user left, is dropped.
  */
 export function createPageStore(link: HostLink) {
-  const [state, setState] = createStore<PageState>({ route: "/", tasks: null, task: null, log: null, loadError: null, outcomes: {}, edits: {}, notes: {}, request: null, requestOutcome: null });
+  const [state, setState] = createStore<PageState>({ route: "/", tasks: null, task: null, log: null, loadError: null, outcomes: {}, edits: {}, notes: {}, request: null, requestOutcome: null, pollOutcome: null });
   // The open route, and the drafts and notes typed, kept beside the store, whose changes apply only
   // at its next flush, so a click right after typing reads what was typed.
   let route = "/";
@@ -441,6 +448,25 @@ export function createPageStore(link: HostLink) {
     answer: (request: string, item: string, reply: ChatReply) => {
       const args = "option" in reply ? [reply.option, ...(reply.guidance ? ["--guide", reply.guidance] : [])] : reply.answers.flatMap((answer) => ["--answer", answer]);
       return requestAct("request-answer", [request, item, ...args]);
+    },
+    /** Runs Poll now, Pause, or Resume, keeping what became of it for the header, then reads
+     * again, so the header shows the poll's state as Rotom has it. */
+    poll: async (action: PollAction): Promise<void> => {
+      const lastAt = state.tasks?.poll.last?.at ?? null;
+      setState((s) => {
+        s.pollOutcome = { state: "running", action, words: "", lastAt };
+      });
+      let outcome: NonNullable<PageState["pollOutcome"]>;
+      try {
+        const printed = await host.call(action, []);
+        outcome = { state: "done", action, words: typeof printed === "string" ? printed.trim() : "", lastAt };
+      } catch (error) {
+        outcome = { state: "failed", action, words: message(error), lastAt };
+      }
+      setState((s) => {
+        s.pollOutcome = outcome;
+      });
+      read({ tasks: true, log: false, request: false });
     },
     /** Tells Prompting Time the page listens; it then sends the theme and the route to show. */
     ready: () => {

@@ -33,7 +33,7 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
       <Show when={answer()} fallback={<Show when={!props.store.state.loadError}><p class="r-quiet">Reading the task…</p></Show>}>
         {(shown) => (
           <>
-            <h1 id={titleId(shown().task)}>{shown().task.row.title}</h1>
+            <h2 class="r-title" id={titleId(shown().task)}>{shown().task.row.title}</h2>
             <p class="r-state">
               <StatusDot status={shown().task.row.dot} /> {STATES[shown().task.state]}
               <Show when={shown().task.closed === "read_in_slack"}> · you read it in Slack</Show>
@@ -64,20 +64,20 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
             </dl>
             <Show when={shown().task.problem}>
               <section aria-labelledby="problem">
-                <h2 id="problem">Problem</h2>
+                <h3 id="problem">Problem</h3>
                 <p class="r-problem">{shown().task.problem}</p>
               </section>
             </Show>
             <Show when={shown().task.text !== null}>
               <section aria-labelledby="message">
-                <h2 id="message">Message</h2>
+                <h3 id="message">Message</h3>
                 <pre class="r-text">{shown().task.text}</pre>
               </section>
             </Show>
             <Show when={shown().task.suggestion}>
               {(suggestion) => (
                 <section aria-labelledby="suggestion">
-                  <h2 id="suggestion">Suggestion</h2>
+                  <h3 id="suggestion">Suggestion</h3>
                   <p>
                     {suggestion().action === "reply" ? "Reply" : "Nothing to do"}: {suggestion().why}
                   </p>
@@ -90,14 +90,14 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
             <Show when={shown().task.state !== "ready" && shown().task.draft}>
               {(draft) => (
                 <section aria-labelledby="sent">
-                  <h2 id="sent">{shown().task.reply_ts ? "Reply sent" : "Draft"}</h2>
+                  <h3 id="sent">{shown().task.reply_ts ? "Reply sent" : "Draft"}</h3>
                   <pre class="r-text">{draft()}</pre>
                 </section>
               )}
             </Show>
             <Show when={shown().task.links.length > 0}>
               <section aria-labelledby="links">
-                <h2 id="links">Devin links</h2>
+                <h3 id="links">Devin links</h3>
                 <ul class="r-links">
                   <For each={shown().task.links} keyed={(link: DevinLink) => link.url}>
                     {(link) => (
@@ -111,7 +111,7 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
               </section>
             </Show>
             <section aria-labelledby="history">
-              <h2 id="history">History</h2>
+              <h3 id="history">History</h3>
               <ol class="r-history">
                 <li>
                   <span class="r-time">{formatLocalTime(shown().task.created_at)}</span> Found by a poll

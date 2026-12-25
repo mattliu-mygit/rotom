@@ -1,0 +1,82 @@
+import { Show } from "solid-js";
+import { Button } from "solid-ditto";
+import type { LastPoll, PollView } from "./api.gen";
+import { clockTime } from "./format";
+import type { PageStore } from "./store";
+
+/** What Rotom's polls do now: not running, paused, or polling on schedule with the next one's time. */
+export function scheduleWords(poll: PollView): string {
+  if (!poll.running) return "Not running, so Rotom doesn't poll. Prompting Time starts it.";
+  if (poll.paused) return "Paused: Rotom polls only when you press Poll now.";
+  const next = poll.next_at ? ` · next ${clockTime(poll.next_at)}` : "";
+  return `Polls every ${poll.every_minutes} min${next}`;
+}
+
+/** How the last poll went, such as "Last poll 1:30 PM · 2 new". */
+export function lastWords(last: LastPoll): string {
+  const at = `Last poll ${clockTime(last.at)}`;
+  if (last.added === null) return `${at} failed${last.error ? `: ${last.error}` : ""}`;
+  const found = last.added === 0 ? "nothing new" : `${last.added} new`;
+  return last.error ? `${at} · ${found}, but part of it failed: ${last.error}` : `${at} · ${found}`;
+}
+
+/**
+ * The page's header: Rotom's name, how it polls (not running, paused, or every N minutes and when
+ * next) and how its last poll went, with Poll now and Pause or Resume, Rotom's `round`, `pause`,
+ * and `resume`. Prompting Time's row says the same; the header puts it beside the digest.
+ */
+export function Header(props: { store: PageStore }) {
+  const poll = () => props.store.state.tasks?.poll ?? null;
+  const outcome = () => props.store.state.pollOutcome;
+  const busy = () => outcome()?.state === "running";
+  // Poll now's "Rotom is polling now." holds until that poll is the last one.
+  const said = () => {
+    const shown = outcome();
+    if (!shown || shown.state === "running" || !shown.words) return null;
+    if (shown.state === "done" && shown.action === "round" && poll()?.last?.at !== shown.lastAt) return null;
+    return shown;
+  };
+  return (
+    <header class="r-header">
+      <div class="r-header-line">
+        <h1>Rotom</h1>
+        <div class="r-buttons">
+          <Button
+            onClick={() => void props.store.poll("round")}
+            disabled={!poll()?.running || busy()}
+            title={poll() && !poll()!.running ? "Rotom isn't running, so nothing can poll; Prompting Time starts it." : "Polls Slack now, also while paused."}
+          >
+            {busy() && outcome()?.action === "round" ? "Polling…" : "Poll now"}
+          </Button>
+          <Show
+            when={poll()?.paused}
+            fallback={
+              <Button onClick={() => void props.store.poll("pause")} disabled={!poll() || busy()} title="Skips the scheduled polls until you resume; Poll now still polls.">
+                Pause
+              </Button>
+            }
+          >
+            <Button onClick={() => void props.store.poll("resume")} disabled={busy()} title="Polls on schedule again.">
+              Resume
+            </Button>
+          </Show>
+        </div>
+      </div>
+      <Show when={poll()}>
+        {(shown) => (
+          <>
+            <p class="r-quiet">{scheduleWords(shown())}</p>
+            <Show when={shown().last}>{(last) => <p class={last().error ? "r-error" : "r-quiet"}>{lastWords(last())}</p>}</Show>
+          </>
+        )}
+      </Show>
+      <Show when={said()}>
+        {(shown) => (
+          <p class={shown().state === "failed" ? "r-error" : "r-quiet"} role={shown().state === "failed" ? "alert" : "status"}>
+            {shown().words}
+          </p>
+        )}
+      </Show>
+    </header>
+  );
+}

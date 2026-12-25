@@ -18,8 +18,10 @@ describe("readsFor", () => {
     expect(readsFor(["tasks/ping-C1-1.json"])).toEqual({ tasks: true, log: false, request: false });
     expect(readsFor(["log.jsonl"])).toEqual({ tasks: false, log: true, request: false });
     expect(readsFor([`chats/${REQUEST_ID}/items.jsonl`, "request-chats"])).toEqual({ tasks: false, log: false, request: true });
-    // The poll's schedule and cursor, locks, and Cua's files change nothing the page shows.
-    expect(readsFor(["next-poll", "last-poll", "slack-cursor", "run.lock/pid", "cua-request.pid", "requests/answer-1.json"])).toEqual({ tasks: false, log: false, request: false });
+    // How Rotom polls comes with the tasks, for the header.
+    expect(readsFor(["next-poll", "last-poll", "paused", "run.lock/pid"])).toEqual({ tasks: true, log: false, request: false });
+    // The poll's cursor, the other locks, and Cua's files change nothing the page shows.
+    expect(readsFor(["poll-now", "slack-cursor", "request.lock", "cua-request.pid", "requests/answer-1.json"])).toEqual({ tasks: false, log: false, request: false });
     // Any other file, or an unknown change, reads everything.
     expect(readsFor(["settings.toml"])).toEqual({ tasks: true, log: true, request: true });
     expect(readsFor(null)).toEqual({ tasks: true, log: true, request: true });
@@ -114,15 +116,20 @@ describe("the page's reads", () => {
     expect(page.queryByText("message 39")).toBeNull();
   });
 
-  it("reads nothing for the poll's schedule, the tasks alone for a task's file, and keeps the tasks that didn't change", async () => {
+  it("reads nothing for the poll's cursor, the tasks alone for the poll's schedule and a task's file, and keeps the tasks that didn't change", async () => {
     const { fake, actions } = rotom(1);
     const { host, store } = renderWithFakeHost({ actions });
     await waitFor(() => expect(store.state.tasks).not.toBeNull());
     await settle();
-    const before = { ...fake.calls };
-    host.send({ type: "changed", files: ["last-poll", "next-poll", "slack-cursor"] });
+    let before = { ...fake.calls };
+    host.send({ type: "changed", files: ["slack-cursor", "poll-now"] });
     await settle();
     expect(fake.calls).toEqual(before);
+    // The header's poll state comes with the tasks.
+    host.send({ type: "changed", files: ["last-poll", "next-poll"] });
+    await settle();
+    expect(fake.calls).toEqual({ ...before, tasks: before.tasks + 1 });
+    before = { ...fake.calls };
 
     const kept = store.state.tasks!.tasks[1];
     fake.tasks = tasksOf({ ...openPing, row: { ...openPing.row, title: "A newer message" } }, donePing);

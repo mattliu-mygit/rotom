@@ -1,5 +1,5 @@
 import type { ChatItem, ChatWindow } from "solid-ditto/chat";
-import type { LogEntry, LogResponse, RequestResponse, RequestView, TaskResponse, TasksResponse, TaskView } from "./api.gen";
+import type { LogEntry, LogResponse, PollView, RequestResponse, RequestView, TaskResponse, TasksResponse, TaskView } from "./api.gen";
 
 /** A task as `tasks` prints it, with its row. */
 export function taskView(task: Partial<TaskView> & Pick<TaskView, "id" | "row">): TaskView {
@@ -89,7 +89,13 @@ export const draftedPing = taskView({
   row: { group: "ready", title: "Reply to Di in a DM (2:00 PM)", detail: "It's <https://github.com/o/r/pull/7>", dot: "attention", actions: ["send", "redraft", "open", "skip"] },
 });
 
-export const tasksOf = (...tasks: TaskView[]): TasksResponse => ({ format: 1, tasks });
+/** Rotom running, polling every 10 minutes, its last poll at 9:30 UTC finding 2 new tasks. */
+export const POLLING: PollView = { running: true, paused: false, every_minutes: 10, next_at: "2026-12-18T09:40:00Z", last: { at: "2026-12-18T09:30:00Z", trigger: "schedule", added: 2, error: null } };
+
+export const tasksOf = (...tasks: TaskView[]): TasksResponse => ({ format: 1, tasks, poll: POLLING });
+
+/** `tasksOf` with Rotom polling as `poll` says. */
+export const pollingAs = (poll: Partial<PollView>, ...tasks: TaskView[]): TasksResponse => ({ format: 1, tasks, poll: { ...POLLING, ...poll } });
 
 export const entry = (action: string, task: string | null, ok = true, error: string | null = null, at = "2026-12-18T11:00:00Z"): LogEntry => ({ at, action, task, ok, error });
 

@@ -16,6 +16,7 @@ body {
 
 h1,
 h2,
+h3,
 p,
 dl,
 dd,
@@ -58,15 +59,33 @@ ol {
   gap: var(--s-space-4);
 }
 
-h1 {
-  font-size: var(--s-size-lg);
-  font-weight: var(--s-weight-semibold);
-}
-
-h2 {
+/* The page's h1, "Rotom", is as quiet as a section's heading; a task's title is the large one. */
+h1,
+h2,
+h3 {
   font-size: var(--s-size-sm);
   font-weight: var(--s-weight-semibold);
   color: var(--s-text-secondary);
+}
+
+.r-title {
+  font-size: var(--s-size-lg);
+  color: var(--s-text);
+}
+
+/* The header: "Rotom" with Poll now and Pause, then how Rotom polls. */
+.r-header {
+  display: grid;
+  gap: var(--s-space-4);
+  padding-block-end: var(--s-space-8);
+}
+
+.r-header-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-space-8) var(--s-space-12);
 }
 
 .r-count {

@@ -11,12 +11,47 @@ use ts_rs::TS;
 use crate::status;
 use crate::tasks::{Closed, Kind, Link, Reason, State, Suggestion, Task};
 
-/// `tasks`: every task, newest first, also past the 50 rows `status` gives Prompting Time.
+/// `tasks`: every task, newest first, also past the 50 rows `status` gives Prompting Time, and how
+/// Rotom polls, for the page's header.
 #[derive(Serialize, TS)]
 pub struct TasksResponse {
     #[ts(type = "1")]
     pub format: u32,
     pub tasks: Vec<TaskView>,
+    pub poll: PollView,
+}
+
+/// How Rotom polls (`run.rs`): whether it runs and is paused, how often it polls, when it polls
+/// next, and how its last poll went. The page's header shows it beside Poll now and Pause.
+#[derive(Serialize, TS)]
+pub struct PollView {
+    /// Whether `rotom run` runs, holding its run lock; Poll now needs it.
+    pub running: bool,
+    /// Whether `pause` paused the scheduled polls; Poll now still polls.
+    pub paused: bool,
+    /// The settings' `poll_minutes`, 5 to 60, or its default while the settings can't be read.
+    #[ts(type = "number")]
+    pub every_minutes: i64,
+    /// When the next scheduled poll is due, RFC 3339, as `rotom run` last wrote it to
+    /// `next-poll`; None before it has. Stale while Rotom doesn't run.
+    pub next_at: Option<String>,
+    /// The last poll, from `last-poll`; None before the first.
+    pub last: Option<LastPoll>,
+}
+
+/// A poll as `last-poll` records it (`run.rs`).
+#[derive(Serialize, Deserialize, TS)]
+pub struct LastPoll {
+    /// RFC 3339, when it started.
+    pub at: String,
+    /// `schedule`, or `round` for Poll now.
+    pub trigger: String,
+    /// How many new tasks it found; None when it couldn't read Slack at all.
+    #[serde(default)]
+    pub added: Option<u32>,
+    /// What failed: the whole poll when `added` is None, else a part of it.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 /// `task --item <id>`: one task, and what Rotom did with it from the action log, oldest first.
@@ -201,6 +236,8 @@ fn render() -> String {
     let config = ts_rs::Config::default();
     let declarations = [
         TasksResponse::decl(&config),
+        PollView::decl(&config),
+        LastPoll::decl(&config),
         TaskResponse::decl(&config),
         LogResponse::decl(&config),
         TaskView::decl(&config),

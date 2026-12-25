@@ -3,7 +3,48 @@
 
 import type { AgentChoice, ChatWindow } from "solid-ditto/chat";
 
-export type TasksResponse = { format: 1, tasks: Array<TaskView>, };
+export type TasksResponse = { format: 1, tasks: Array<TaskView>, poll: PollView, };
+
+export type PollView = { 
+/**
+ * Whether `rotom run` runs, holding its run lock; Poll now needs it.
+ */
+running: boolean, 
+/**
+ * Whether `pause` paused the scheduled polls; Poll now still polls.
+ */
+paused: boolean, 
+/**
+ * The settings' `poll_minutes`, 5 to 60, or its default while the settings can't be read.
+ */
+every_minutes: number, 
+/**
+ * When the next scheduled poll is due, RFC 3339, as `rotom run` last wrote it to
+ * `next-poll`; None before it has. Stale while Rotom doesn't run.
+ */
+next_at: string | null, 
+/**
+ * The last poll, from `last-poll`; None before the first.
+ */
+last: LastPoll | null, };
+
+export type LastPoll = { 
+/**
+ * RFC 3339, when it started.
+ */
+at: string, 
+/**
+ * `schedule`, or `round` for Poll now.
+ */
+trigger: string, 
+/**
+ * How many new tasks it found; None when it couldn't read Slack at all.
+ */
+added: number | null, 
+/**
+ * What failed: the whole poll when `added` is None, else a part of it.
+ */
+error: string | null, };
 
 export type TaskResponse = { format: 1, task: TaskView, history: Array<LogEntry>, };
 
