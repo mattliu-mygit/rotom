@@ -3,7 +3,7 @@ import { Button } from "solid-ditto";
 import type { TaskView } from "./api.gen";
 import type { PageStore, RowAction, TaskAction } from "./store";
 
-const LABELS: Record<RowAction, string> = { send: "Send…", reply: "Reply", redraft: "Redraft", skip: "Skip", open: "Open", done: "Done" };
+const LABELS: Record<RowAction, string> = { send: "Send…", reply: "Reply", redraft: "Redraft", skip: "Skip", open: "Open in Slack", done: "Done" };
 
 const RUNNING: Record<TaskAction, string> = {
   send: "Waiting for your confirmation in Prompting Time…",
@@ -15,12 +15,16 @@ const RUNNING: Record<TaskAction, string> = {
   done: "Marking done…",
 };
 
+/** The ID of a task's row or title, which its buttons are described by. */
+export const titleId = (task: TaskView) => `task-${task.id}`;
+
 const isRowAction = (action: string): action is RowAction => Object.hasOwn(LABELS, action);
 
 /** The row actions status gives the task, as buttons, less those in `omit`, which the page offers
  * elsewhere, and what became of the last action on it. Send runs only after Prompting Time's
- * confirmation. */
-export function RowActions(props: { task: TaskView; store: PageStore; omit?: readonly RowAction[] }) {
+ * confirmation. Each button is described by the element `describedBy` names, the task's row or
+ * title, so a screen reader's list of buttons tells one row's Skip from another's. */
+export function RowActions(props: { task: TaskView; store: PageStore; omit?: readonly RowAction[]; describedBy: string }) {
   const actions = () => props.task.row.actions.filter(isRowAction).filter((action) => !props.omit?.includes(action));
   // Send and Redraft save an edit left unsaved on the task page first, as its own buttons do.
   const run = (action: RowAction) => {
@@ -44,7 +48,7 @@ export function RowActions(props: { task: TaskView; store: PageStore; omit?: rea
         <div class="r-buttons">
           <For each={actions()}>
             {(action) => (
-              <Button variant={action === "send" || (action === "reply" && props.task.row.group === "suggested") ? "primary" : "plain"} disabled={running()} onClick={() => void run(action)}>
+              <Button variant={action === "send" || (action === "reply" && props.task.row.group === "suggested") ? "primary" : "plain"} disabled={running()} aria-describedby={props.describedBy} onClick={() => void run(action)}>
                 {LABELS[action]}
               </Button>
             )}

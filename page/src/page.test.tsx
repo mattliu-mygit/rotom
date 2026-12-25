@@ -6,6 +6,7 @@ import type { LogResponse, TaskView } from "./api.gen";
 import { GROUPS } from "./Digest";
 import { donePing, draftedPing, entry, failedSwap, logOf, openPing, readySwap, suggestedPing, taskAnswer, tasksOf } from "./fixtures";
 import { renderWithFakeHost } from "./test/host";
+import appCss from "./app.css?raw";
 
 /** The fake Rotom's read actions over `tasks`, counting each call by action. */
 function rotom(tasks: TaskView[], log: LogResponse = logOf([]), history: Record<string, ReturnType<typeof entry>[]> = {}) {
@@ -38,8 +39,18 @@ describe("the digest", () => {
     const buttons = (title: string) => within(rowOf(container, title)).queryAllByRole("button").map((button) => button.textContent).slice(1);
     expect(buttons(readySwap.row.title)).toEqual(["Send…", "Skip"]);
     expect(buttons(failedSwap.row.title)).toEqual(["Skip"]);
-    expect(buttons(openPing.row.title)).toEqual(["Open", "Done", "Skip"]);
-    expect(buttons(donePing.row.title)).toEqual(["Open"]);
+    expect(buttons(openPing.row.title)).toEqual(["Open in Slack", "Done", "Skip"]);
+    expect(buttons(donePing.row.title)).toEqual(["Open in Slack"]);
+  });
+
+  it("describes each row's buttons by the row's task, so a list of buttons tells them apart", async () => {
+    const fake = rotom([openPing, readySwap]);
+    const { container } = renderWithFakeHost({ actions: fake.actions });
+    await within(container).findByText(readySwap.row.title);
+    const skips = within(container).getAllByRole("button", { name: "Skip" });
+    // Each Skip is described by its own row, which reads its title first.
+    const rows = skips.map((skip) => document.getElementById(skip.getAttribute("aria-describedby") ?? ""));
+    expect(rows.map((row) => row?.textContent?.startsWith(readySwap.row.title) ? "swap" : row?.textContent?.startsWith(openPing.row.title) ? "ping" : null)).toEqual(["swap", "ping"]);
   });
 
   it("lists the groups the manifest declares, in its order", () => {
@@ -176,8 +187,8 @@ describe("replies", () => {
     expect(headings(container)).toEqual(["Ready to send", "Suggested replies", "Pings"]);
     const row = rowOf(container, suggestedPing.row.title);
     const reply = within(row).getByRole("button", { name: "Reply" });
-    expect(within(row).queryAllByRole("button").map((button) => button.textContent).slice(1)).toEqual(["Reply", "Open", "Done", "Skip"]);
-    expect(within(rowOf(container, draftedPing.row.title)).queryAllByRole("button").map((button) => button.textContent).slice(1)).toEqual(["Send…", "Redraft", "Open", "Skip"]);
+    expect(within(row).queryAllByRole("button").map((button) => button.textContent).slice(1)).toEqual(["Reply", "Open in Slack", "Done", "Skip"]);
+    expect(within(rowOf(container, draftedPing.row.title)).queryAllByRole("button").map((button) => button.textContent).slice(1)).toEqual(["Send…", "Redraft", "Open in Slack", "Skip"]);
     fireEvent.click(reply);
     await within(row).findByText(/Drafted a reply to Cy/);
     expect(replied).toEqual([["--item", suggestedPing.id]]);
@@ -414,4 +425,27 @@ it("follows Prompting Time's light and dark", async () => {
   await waitFor(() => expect(document.documentElement).toHaveAttribute("data-theme", "dark"));
   host.send({ type: "theme", mode: "light" });
   await waitFor(() => expect(document.documentElement).toHaveAttribute("data-theme", "light"));
+});
+
+describe("the page's colors", () => {
+  it("draws a failed outcome in the error color, a request's and a row's alike", () => {
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    const outcome = document.createElement("p");
+    outcome.className = "r-outcome";
+    outcome.setAttribute("data-failed", "");
+    const note = document.createElement("p");
+    note.className = "r-outcome";
+    document.body.append(outcome, note);
+    try {
+      // jsdom leaves Ditto's variables unresolved, so the rule that wins shows by its variable.
+      expect(getComputedStyle(outcome).color).toBe("var(--s-error)");
+      expect(getComputedStyle(note).color).toBe("var(--s-text-secondary)");
+    } finally {
+      style.remove();
+      outcome.remove();
+      note.remove();
+    }
+  });
 });

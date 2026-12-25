@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
 import { ChatIcon, ListRow, PullRequestIcon } from "solid-ditto";
 import type { TaskView } from "./api.gen";
-import { RowActions } from "./RowActions";
+import { RowActions, titleId } from "./RowActions";
 import type { PageStore } from "./store";
 
 /** The manifest's `status.groups`, in their order; a test checks they match. */
@@ -37,13 +37,14 @@ export function Digest(props: { store: PageStore }) {
                     {(task) => (
                       <li class="r-row">
                         <ListRow
+                          id={titleId(task())}
                           icon={task().kind === "link_swap" ? <PullRequestIcon /> : <ChatIcon />}
                           title={task().row.title}
                           meta={task().row.detail ?? undefined}
                           status={task().row.dot}
                           onClick={() => props.store.open(taskRoute(task().id))}
                         />
-                        <RowActions task={task()} store={props.store} />
+                        <RowActions task={task()} store={props.store} describedBy={titleId(task())} />
                       </li>
                     )}
                   </For>

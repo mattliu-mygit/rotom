@@ -3,7 +3,7 @@ import { ArrowLeftIcon, Button, formatLocalTime, StatusDot } from "solid-ditto";
 import type { DevinLink, TaskView } from "./api.gen";
 import { entryKey, entryWords, reasonWords, slackTime } from "./format";
 import { Draft } from "./Draft";
-import { RowActions } from "./RowActions";
+import { RowActions, titleId } from "./RowActions";
 import type { PageStore } from "./store";
 
 const STATES: Record<TaskView["state"], string> = {
@@ -33,12 +33,12 @@ export function TaskDetail(props: { store: PageStore; id: string }) {
       <Show when={answer()} fallback={<Show when={!props.store.state.loadError}><p class="r-quiet">Reading the task…</p></Show>}>
         {(shown) => (
           <>
-            <h1>{shown().task.row.title}</h1>
+            <h1 id={titleId(shown().task)}>{shown().task.row.title}</h1>
             <p class="r-state">
               <StatusDot status={shown().task.row.dot} /> {STATES[shown().task.state]}
               <Show when={shown().task.closed === "read_in_slack"}> · you read it in Slack</Show>
             </p>
-            <RowActions task={shown().task} store={props.store} omit={hasDraft(shown().task) ? ["send", "redraft"] : []} />
+            <RowActions task={shown().task} store={props.store} describedBy={titleId(shown().task)} omit={hasDraft(shown().task) ? ["send", "redraft"] : []} />
             <dl class="r-facts">
               <dt>Where</dt>
               <dd>{shown().task.channel_label}</dd>

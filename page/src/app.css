@@ -101,6 +101,12 @@ h2 {
   color: var(--s-text-secondary);
 }
 
+/* A failure is red, as [data-failed] says above; this rule is as specific as .r-outcome's, so it
+   has to say so again after it. */
+.r-outcome[data-failed] {
+  color: var(--s-error);
+}
+
 .r-detail {
   display: grid;
   gap: var(--s-space-12);
