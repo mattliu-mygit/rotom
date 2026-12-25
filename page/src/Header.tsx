@@ -7,7 +7,7 @@ import type { PageStore } from "./store";
 /** What Rotom's polls do now: paused, not running, or polling on schedule with the next one's time.
  * Paused comes first, as in Prompting Time's row (`src/status.rs`), so the two say the same. */
 export function scheduleWords(poll: PollView): string {
-  if (poll.paused) return "Paused: Rotom polls only when you press Poll now.";
+  if (poll.paused) return poll.running ? "Paused: Rotom polls only when you press Poll now." : "Paused, and not running, so Rotom doesn't poll. Prompting Time starts it.";
   if (!poll.running) return "Not running, so Rotom doesn't poll. Prompting Time starts it.";
   const next = poll.next_at ? ` · next ${clockTime(poll.next_at)}` : "";
   return `Polls every ${poll.every_minutes} min${next}`;

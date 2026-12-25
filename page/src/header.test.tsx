@@ -108,8 +108,9 @@ describe("the header", () => {
   it("stopped and paused, says Paused as Prompting Time's row does, with Poll now off", async () => {
     const { actions } = rotom({ running: false, paused: true });
     const { container } = renderWithFakeHost({ actions });
-    await within(header(container)).findByText("Paused: Rotom polls only when you press Poll now.");
-    expect(header(container)).not.toHaveTextContent("Not running");
+    // Poll now is off, so the line doesn't point at it.
+    await within(header(container)).findByText("Paused, and not running, so Rotom doesn't poll. Prompting Time starts it.");
+    expect(header(container)).not.toHaveTextContent("Poll now.");
     const pollNow = within(header(container)).getByRole("button", { name: "Poll now" });
     expect(pollNow).toBeDisabled();
     expect(pollNow.getAttribute("title")).toMatch(/isn't running/);
@@ -135,7 +136,7 @@ describe("the header's words", () => {
     expect(scheduleWords({ ...POLLING, paused: true })).toMatch(/^Paused/);
     expect(scheduleWords({ ...POLLING, running: false })).toMatch(/^Not running/);
     // Paused before not running, as Prompting Time's row says.
-    expect(scheduleWords({ ...POLLING, running: false, paused: true })).toMatch(/^Paused/);
+    expect(scheduleWords({ ...POLLING, running: false, paused: true })).toBe("Paused, and not running, so Rotom doesn't poll. Prompting Time starts it.");
     const at = POLLING.last!.at;
     expect(lastWords({ at, trigger: "round", added: 1, error: null })).toBe(`Last poll ${clockTime(at)} · 1 new`);
     expect(lastWords({ at, trigger: "round", added: 3, error: "Threads: ratelimited" })).toBe(`Last poll ${clockTime(at)} · 3 new, but part of it failed: Threads: ratelimited`);
