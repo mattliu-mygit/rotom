@@ -35,8 +35,8 @@ use std::time::{Duration, Instant};
 use eevee::events::EndReason;
 use eevee_chat::choice::{self, Choice};
 use eevee_chat::choices::{Ai, Choices};
-use eevee_chat::format::{ChatList, Item, Status};
-use eevee_chat::store::{FileStore, Reply, Store, Stored};
+use eevee_chat::format::{ChatList, ChatWindow, Item, Status};
+use eevee_chat::store::{FileStore, Head, Reply, Store, Stored, WINDOW_DEFAULT, Window};
 use eevee_chat::{ChatId, actions};
 use jiff::Timestamp;
 use prompting_time_plugin::confirm::{self, Mode, Outcome};
@@ -78,9 +78,16 @@ pub fn list(state: &Path, chat: &ChatId) -> Result<()> {
 
 /// The request that runs now, if one does: only the newest can, as one runs at a time.
 pub fn running(state: &Path, store: &FileStore) -> Option<(ChatId, Stored)> {
-    let newest = ids(state).pop()?;
+    let newest = running_id(state, store)?;
     let stored = store.read(&newest).ok()?;
-    (stored.head.status != Status::Idle).then_some((newest, stored))
+    Some((newest, stored))
+}
+
+/// The ID of the request that runs now, from its chat's head alone.
+fn running_id(state: &Path, store: &FileStore) -> Option<ChatId> {
+    let newest = ids(state).pop()?;
+    let head = store.head(&newest).ok()?;
+    (head.status != Status::Idle).then_some(newest)
 }
 
 fn parse(id: &str) -> Result<ChatId> {
@@ -243,16 +250,22 @@ pub fn choose(choice: &str) -> Result<Choice> {
 
 /// The request as the page lists it.
 pub fn summary(chat: &ChatId, stored: &Stored) -> RequestView {
-    let at = stored.items.iter().find_map(|item| match item {
-        Item::User { at, .. } => Some(*at),
+    summary_of(chat, &stored.head, &stored.items, &stored.items)
+}
+
+/// The request as the page lists it, from its chat's `head`, its `first` items, which hold Matt's
+/// words, and its `newest`, which hold how its last turn ended.
+fn summary_of(chat: &ChatId, head: &Head, first: &[Item], newest: &[Item]) -> RequestView {
+    let asked = first.iter().find_map(|item| match item {
+        Item::User { text, at, .. } => Some((text.as_str(), *at)),
         _ => None,
     });
-    let state = match stored.head.status {
+    let state = match head.status {
         Status::Waiting => RequestState::Queued,
         Status::Idle => {
             // The last turn's end; a message that never ran ends nothing, as when Matt stopped it
             // before the agent read it.
-            let last = stored.items.iter().rev().find_map(|item| match item {
+            let last = newest.iter().rev().find_map(|item| match item {
                 Item::Ended { reason, .. } => Some(Some(*reason)),
                 Item::User { .. } => Some(None),
                 _ => None,
@@ -267,15 +280,15 @@ pub fn summary(chat: &ChatId, stored: &Stored) -> RequestView {
     };
     RequestView {
         id: chat.to_string(),
-        text: text(stored).to_owned(),
-        ai: choice_of(&stored.head.settings)
+        text: asked.map(|(text, _)| text).unwrap_or_default().to_owned(),
+        ai: choice_of(&head.settings)
             .map(|choice| ai_name(choice.ai).to_owned())
             .unwrap_or_default(),
-        model: choice_of(&stored.head.settings)
+        model: choice_of(&head.settings)
             .ok()
             .and_then(|choice| choice.model),
         state,
-        created_at: rfc3339(at),
+        created_at: rfc3339(asked.map(|(_, at)| at)),
     }
 }
 
@@ -408,9 +421,25 @@ pub fn stop(id: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// `request-view [--id <id>]`: prints request `id`, or the newest, as its chat, and which request
-/// runs now. The page lists the others with `request-list`.
-pub fn view(id: Option<&str>) -> Result<()> {
+/// The window `request-view --limit/--before/--after` names, or None for the whole chat when none
+/// is given. `--before` or `--after` alone takes eevee-chat's default limit.
+pub fn window(limit: Option<usize>, before: Option<u64>, after: Option<u64>) -> Option<Window> {
+    (limit.is_some() || before.is_some() || after.is_some()).then(|| Window {
+        before,
+        after,
+        limit: limit.unwrap_or(WINDOW_DEFAULT),
+    })
+}
+
+/// How many of a chat's first items `request-view` reads for Matt's words when its window doesn't
+/// start at the first: his message is the first item, after any the chat starts with.
+const FIRST_ITEMS: u64 = 8;
+
+/// `request-view [--id <id>] [--limit <n>] [--before <seq>] [--after <seq>]`: prints request `id`,
+/// or the newest, as its chat, and which request runs now. With a window, only its items
+/// (eevee-chat's `read_window`); without one, all of them. The page lists the others with
+/// `request-list`.
+pub fn view(id: Option<&str>, window: Option<Window>) -> Result<()> {
     let state = state::dir()?;
     let store = store(&state)?;
     let chosen = match id {
@@ -419,15 +448,46 @@ pub fn view(id: Option<&str>) -> Result<()> {
     };
     let (request, chat) = match &chosen {
         Some(chat) => {
-            let stored = store
-                .read(chat)
+            let head = store
+                .head(chat)
                 .map_err(|error| format!("Rotom has no request {chat}: {error}"))?;
-            let read = actions::read(&store, chat).map_err(|error| error.to_string())?;
-            (Some(summary(chat, &stored)), Some(read))
+            let read = match window {
+                Some(window) => actions::read_window(&store, chat, window),
+                None => actions::read(&store, chat).map(|whole| {
+                    let total = whole.items.len() as u64;
+                    ChatWindow {
+                        chat: whole,
+                        first_seq: 0,
+                        has_older: false,
+                        has_newer: false,
+                        total,
+                    }
+                }),
+            }
+            .map_err(|error| error.to_string())?;
+            let oldest;
+            let first = if read.first_seq == 0 {
+                &read.chat.items
+            } else {
+                let window = Window {
+                    before: Some(FIRST_ITEMS),
+                    after: None,
+                    limit: FIRST_ITEMS as usize,
+                };
+                oldest = actions::read_window(&store, chat, window)
+                    .map_err(|error| error.to_string())?
+                    .chat
+                    .items;
+                &oldest
+            };
+            (
+                Some(summary_of(chat, &head, first, &read.chat.items)),
+                Some(read),
+            )
         }
         None => (None, None),
     };
-    let running = running(&state, &store).map(|(chat, _)| chat.to_string());
+    let running = running_id(&state, &store).map(|chat| chat.to_string());
     let response = RequestResponse {
         format: 1,
         request,

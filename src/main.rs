@@ -150,10 +150,21 @@ enum Command {
         #[arg(long = "item", value_name = "REQUEST_ID")]
         item: Option<String>,
     },
-    /// For the page: prints a request (by default the newest) as its chat, and which request runs now.
+    /// For the page: prints a request (by default the newest) as its chat, and which request runs
+    /// now. With --limit, --before, or --after, only a window of the chat's items: the newest, the
+    /// newest before a seq, or the oldest after one.
     RequestView {
         #[arg(long, value_name = "REQUEST_ID")]
         id: Option<String>,
+        /// The most items the window holds, 1 to 500; 80 when only --before or --after is given.
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Only items before this seq, as the page reads an older window from its oldest item's.
+        #[arg(long, conflicts_with = "after")]
+        before: Option<u64>,
+        /// Only items after this seq.
+        #[arg(long)]
+        after: Option<u64>,
     },
     /// For the page: prints a page of the requests as JSON, newest activity first, and the cursor
     /// of the next page.
@@ -246,7 +257,12 @@ fn main() -> ExitCode {
             );
         }
         Command::RequestStop { item } => request::stop(item.as_deref()),
-        Command::RequestView { id } => request::view(id.as_deref()),
+        Command::RequestView {
+            id,
+            limit,
+            before,
+            after,
+        } => request::view(id.as_deref(), request::window(limit, before, after)),
         Command::RequestList {
             limit,
             before,

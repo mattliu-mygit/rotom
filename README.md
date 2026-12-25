@@ -73,6 +73,9 @@ sent or skipped, and pings Rotom moved to Done because you read them in Slack. T
 (`<state>/log.jsonl`) keeps what Rotom did with them. A ping you marked Done or skipped, or answered
 through Rotom, stays, since Slack may still list it as unread and its file is what keeps it done.
 
+Rotom's page reads a request's newest 80 chat items (`request-view --limit 80`), and older ones 80 at
+a time as you ask for them (`--before`), so a long request reads and draws as fast as a short one.
+
 ## What Rotom changes in Slack
 
 Rotom reads Slack as you. Of its actions, only **Send** changes Slack, and only after you confirm

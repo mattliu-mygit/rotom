@@ -103,9 +103,15 @@ Only when the user asks you to give Rotom's agent a request in their words:
 ```sh
 bin/rotom request "Post the release notes link in #team-updates"   # returns once Rotom took it
 bin/rotom request-view | jq '.request, .running'                   # the newest request's chat
+bin/rotom request-view --limit 20 | jq '.chat.items'                # only its newest 20 items
 bin/rotom request-list --limit 10
 bin/rotom request-stop                                             # stop the running one
 ```
+
+`request-view` alone prints every item of the chat. `--limit N` gives the newest N; `--before
+<seq>` gives the newest before that seq, as for an older page from a read's `chat.first_seq`, and
+`--after <seq>` the oldest after it (80 unless `--limit` says, at most 500). Each read says
+`first_seq` (`items[i]` is seq `first_seq + i`), `has_older`, `has_newer`, and `total`.
 
 One request runs at a time; a follow-up is a new request. When its agent asks about anything
 besides Chrome and Slack, such as a shell command, it waits on **Waiting on your answer**: tell the

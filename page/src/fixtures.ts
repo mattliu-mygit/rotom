@@ -1,5 +1,5 @@
-import type { ChatItem, ChatState } from "solid-ditto/chat";
-import type { LogEntry, LogResponse, RequestResponse, RequestView, TaskResponse, TasksResponse, TaskView } from "./api.gen";
+import type { ChatItem } from "solid-ditto/chat";
+import type { ChatWindow, LogEntry, LogResponse, RequestResponse, RequestView, TaskResponse, TasksResponse, TaskView } from "./api.gen";
 
 /** A task as `tasks` prints it, with its row. */
 export function taskView(task: Partial<TaskView> & Pick<TaskView, "id" | "row">): TaskView {
@@ -102,7 +102,7 @@ export const APPROVAL_ID = "0123456789abcdef0123456789abcdef";
 
 /** A request's chat as `request-view` prints it, its chat `chat`, running unless it says
  * otherwise. */
-export function requestAnswer(chat: Partial<ChatState> = {}, request: Partial<RequestView> = {}): RequestResponse {
+export function requestAnswer(chat: Partial<ChatWindow> = {}, request: Partial<RequestView> = {}): RequestResponse {
   const shown: RequestView = {
     id: REQUEST_ID,
     text: "Open the Devin session in my last ping and tell me its PR",
@@ -112,7 +112,8 @@ export function requestAnswer(chat: Partial<ChatState> = {}, request: Partial<Re
     created_at: "2026-12-19T10:15:00Z",
     ...request,
   };
-  const state: ChatState = { format: 1, id: shown.id, status: "running", items: [], queue: [], queue_held: false, context: null, ...chat };
+  const items = chat.items ?? [];
+  const state: ChatWindow = { format: 1, id: shown.id, status: "running", queue: [], queue_held: false, context: null, first_seq: 0, has_older: false, has_newer: false, total: items.length, ...chat, items };
   const running = shown.state === "running" || shown.state === "queued" ? shown.id : null;
   return { format: 1, request: shown, chat: state, running, next: { ai: "claude" } };
 }

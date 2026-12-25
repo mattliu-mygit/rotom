@@ -111,11 +111,12 @@ pub struct RequestResponse {
     pub format: u32,
     /// None before Matt's first request.
     pub request: Option<RequestView>,
-    /// The request's chat in eevee-chat's format, which solid-ditto's AgentChat draws. Every text
-    /// in it but Matt's comes from the agent, which read web pages and Slack, so the page shows it
-    /// as text, never as HTML.
-    #[ts(type = "ChatState | null")]
-    pub chat: Option<eevee_chat::format::Chat>,
+    /// The request's chat in eevee-chat's format, which solid-ditto's AgentChat draws, with the
+    /// window of items read (eevee-chat's `ChatWindow`): without a window, all of them from seq 0.
+    /// Every text in it but Matt's comes from the agent, which read web pages and Slack, so the
+    /// page shows it as text, never as HTML.
+    #[ts(type = "ChatWindow | null")]
+    pub chat: Option<eevee_chat::format::ChatWindow>,
     /// The ID of the request that runs now, if one does; Rotom runs one at a time.
     pub running: Option<String>,
     /// The AI, model, effort, and context size the next request starts with, which the
@@ -192,7 +193,7 @@ impl From<&Task> for TaskView {
 }
 
 #[cfg(test)]
-const HEADER: &str = "// Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with\n// `npm run generate:types`.\n\nimport type { AgentChoice, ChatState } from \"solid-ditto/chat\";\n";
+const HEADER: &str = "// Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with\n// `npm run generate:types`.\n\nimport type { AgentChoice, ChatState } from \"solid-ditto/chat\";\n\n/** A chat with a window of its items (eevee-chat's ChatWindow): `items[i]` is seq `first_seq + i`,\n * `has_older` and `has_newer` say whether the chat has items before and after them, and `total` is\n * how many it has in all. */\nexport type ChatWindow = ChatState & { first_seq: number; has_older: boolean; has_newer: boolean; total: number };\n";
 
 /// page/src/api.gen.ts as the types render now; only the test below uses it.
 #[cfg(test)]

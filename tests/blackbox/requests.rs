@@ -785,3 +785,132 @@ fn the_next_request_runs_the_model_and_context_size_request_choose_chose() {
     rotom.ok(&["save-settings", r#"{"ai": "Devin"}"#]);
     assert_eq!(view(&rotom)["next"]["ai"], "claude");
 }
+
+/// A long request is read a window at a time: `request-view --limit` gives its chat's newest
+/// items and `--before` the ones before a seq, each with its first seq, whether older or newer
+/// ones remain, and the total; the request's words and state are the same as the whole read's.
+#[test]
+fn a_long_request_is_read_a_window_at_a_time() {
+    let (rotom, run) = running("Claude Code");
+    rotom.ok(&["request", "Say hello"]);
+    wait_state(&rotom, "done");
+    drop(run);
+    let id = view(&rotom)["request"]["id"].as_str().unwrap().to_owned();
+    // Matt's words, 98 of the agent's messages, and the turn's end: 100 items, seq 0 to 99.
+    let mut lines =
+        vec![json!({"kind": "user", "id": "u0", "text": "Say hello", "at": 1_797_675_300_000_u64})];
+    lines.extend((1..99).map(|seq| {
+        json!({"kind": "assistant", "id": format!("a{seq}"), "text": format!("message {seq}"), "streaming": false})
+    }));
+    lines.push(json!({"kind": "ended", "id": "e99", "reason": "completed"}));
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    fs::write(rotom.state.join(format!("chats/{id}/items.jsonl")), text).unwrap();
+    let read = |args: &[&str]| -> Value {
+        serde_json::from_str(&rotom.ok(&[&["request-view"][..], args].concat())).unwrap()
+    };
+    let window = |view: &Value| {
+        let chat = &view["chat"];
+        let ids: Vec<&str> = (chat["items"].as_array().unwrap().iter())
+            .map(|item| item["id"].as_str().unwrap())
+            .collect();
+        (
+            ids.join(" "),
+            chat["first_seq"].clone(),
+            chat["has_older"].clone(),
+            chat["has_newer"].clone(),
+            chat["total"].clone(),
+        )
+    };
+
+    let whole = read(&[]);
+    let newest = read(&["--limit", "3"]);
+    assert_eq!(
+        window(&newest),
+        (
+            "a97 a98 e99".into(),
+            json!(97),
+            json!(true),
+            json!(false),
+            json!(100)
+        )
+    );
+    assert_eq!(newest["request"], whole["request"]);
+    assert_eq!(newest["request"]["text"], "Say hello");
+    assert_eq!(newest["request"]["state"], "done");
+    let older = read(&["--id", &id, "--before", "97", "--limit", "2"]);
+    assert_eq!(
+        window(&older),
+        (
+            "a95 a96".into(),
+            json!(95),
+            json!(true),
+            json!(true),
+            json!(100)
+        )
+    );
+    assert_eq!(whole["chat"]["items"].as_array().unwrap().len(), 100);
+    assert_eq!(window(&whole).1, json!(0));
+    assert!(
+        !rotom
+            .run(&["request-view", "--before", "5", "--after", "1"])
+            .status
+            .success()
+    );
+}
+
+/// Each path in the state folder with its mode, size, and last change and write, to the
+/// nanosecond, so a mode set again, as by a store opened for a read, shows as a change.
+fn state_files(rotom: &Rotom) -> Vec<(String, u32, u64, i64, i64, i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    let mut found = Vec::new();
+    let mut folders = vec![rotom.state.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let meta = fs::symlink_metadata(&path).unwrap();
+            if meta.is_dir() {
+                folders.push(path.clone());
+            }
+            found.push((
+                path.display().to_string(),
+                meta.mode(),
+                meta.size(),
+                meta.mtime(),
+                meta.mtime_nsec(),
+                meta.ctime(),
+                meta.ctime_nsec(),
+            ));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Prompting Time reads Rotom's page and status again when a file in its state folder changes,
+/// so an action that only reads writes nothing there, not even a folder's mode, or they would read
+/// again and again.
+#[test]
+fn reading_actions_change_nothing_in_the_state_folder() {
+    let (rotom, run) = running("Claude Code");
+    rotom.ok(&["request", "Say hello"]);
+    wait_state(&rotom, "done");
+    drop(run);
+    let id = view(&rotom)["request"]["id"].as_str().unwrap().to_owned();
+    let before = state_files(&rotom);
+    for args in [
+        &["status"][..],
+        &["tasks"],
+        &["log"],
+        &["request-view"],
+        &["request-view", "--id", &id, "--limit", "1"],
+        &["request-list"],
+        &["get-settings"],
+    ] {
+        rotom.ok(args);
+        assert_eq!(
+            state_files(&rotom),
+            before,
+            "{args:?} changed the state folder"
+        );
+    }
+}

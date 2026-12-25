@@ -50,9 +50,9 @@ describe("the Request tab", () => {
     const { container, host } = renderWithFakeHost({ actions: fake.actions });
     fireEvent.click(await within(container).findByRole("tab", { name: "Request" }));
     await within(container).findByRole("heading", { level: 1, name: "Ask Rotom's agent" });
-    expect(fake.calls["request-view"].at(-1)).toEqual([]);
+    expect(fake.calls["request-view"].at(-1)).toEqual(["--limit", "80"]);
     host.send({ type: "open", route: `/request/${REQUEST_ID}` });
-    await waitFor(() => expect(fake.calls["request-view"].at(-1)).toEqual(["--id", REQUEST_ID]));
+    await waitFor(() => expect(fake.calls["request-view"].at(-1)).toEqual(["--id", REQUEST_ID, "--limit", "80"]));
   });
 
   it("shows the request's chat as text, each step with its status, and that the agent waits on Matt", async () => {
@@ -119,7 +119,7 @@ describe("the Request tab", () => {
     await waitFor(() => expect(fake.calls["request-list"].at(-1)).toEqual(["--query", "hello"]));
     await waitFor(() => expect(within(history).getAllByRole("option")).toHaveLength(1));
     fireEvent.click(within(history).getByRole("option"));
-    await waitFor(() => expect(fake.calls["request-view"].at(-1)).toEqual(["--id", earlier]));
+    await waitFor(() => expect(fake.calls["request-view"].at(-1)).toEqual(["--id", earlier, "--limit", "80"]));
   });
 
   it("New request empties the chat until the next message starts one", async () => {

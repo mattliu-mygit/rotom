@@ -3,6 +3,11 @@
 
 import type { AgentChoice, ChatState } from "solid-ditto/chat";
 
+/** A chat with a window of its items (eevee-chat's ChatWindow): `items[i]` is seq `first_seq + i`,
+ * `has_older` and `has_newer` say whether the chat has items before and after them, and `total` is
+ * how many it has in all. */
+export type ChatWindow = ChatState & { first_seq: number; has_older: boolean; has_newer: boolean; total: number };
+
 export type TasksResponse = { format: 1, tasks: Array<TaskView>, };
 
 export type TaskResponse = { format: 1, task: TaskView, history: Array<LogEntry>, };
@@ -86,11 +91,12 @@ export type RequestResponse = { format: 1,
  */
 request: RequestView | null, 
 /**
- * The request's chat in eevee-chat's format, which solid-ditto's AgentChat draws. Every text
- * in it but Matt's comes from the agent, which read web pages and Slack, so the page shows it
- * as text, never as HTML.
+ * The request's chat in eevee-chat's format, which solid-ditto's AgentChat draws, with the
+ * window of items read (eevee-chat's `ChatWindow`): without a window, all of them from seq 0.
+ * Every text in it but Matt's comes from the agent, which read web pages and Slack, so the
+ * page shows it as text, never as HTML.
  */
-chat: ChatState | null, 
+chat: ChatWindow | null, 
 /**
  * The ID of the request that runs now, if one does; Rotom runs one at a time.
  */

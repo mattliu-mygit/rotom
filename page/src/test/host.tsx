@@ -1,7 +1,7 @@
 import { onSettled } from "solid-js";
 import { createFakeHost, type FakeHostOptions, type HostLink } from "solid-ditto/plugin-page";
 import { App } from "../App";
-import { createPageStore } from "../store";
+import { createPageStore, type PageStore } from "../store";
 import { render } from "./render";
 
 /**
@@ -14,13 +14,14 @@ export function renderWithFakeHost(options: FakeHostOptions) {
     post: (message) => queueMicrotask(() => host.post(structuredClone(message))),
     listen: (receive) => host.listen((data) => queueMicrotask(() => receive(data))),
   };
+  let store!: PageStore;
   const container = render(() => {
-    const store = createPageStore(link);
+    store = createPageStore(link);
     onSettled(() => {
       store.ready();
       return store.dispose;
     });
     return <App store={store} />;
   });
-  return { host, container };
+  return { host, container, store };
 }
