@@ -4,12 +4,20 @@ import type { LastPoll, PollView } from "./api.gen";
 import { clockTime } from "./format";
 import type { PageStore } from "./store";
 
-/** What Rotom's polls do now: not running, paused, or polling on schedule with the next one's time. */
+/** What Rotom's polls do now: paused, not running, or polling on schedule with the next one's time.
+ * Paused comes first, as in Prompting Time's row (`src/status.rs`), so the two say the same. */
 export function scheduleWords(poll: PollView): string {
-  if (!poll.running) return "Not running, so Rotom doesn't poll. Prompting Time starts it.";
   if (poll.paused) return "Paused: Rotom polls only when you press Poll now.";
+  if (!poll.running) return "Not running, so Rotom doesn't poll. Prompting Time starts it.";
   const next = poll.next_at ? ` · next ${clockTime(poll.next_at)}` : "";
   return `Polls every ${poll.every_minutes} min${next}`;
+}
+
+/** Why Poll now is off, or what it does: off until Rotom's state is read, and while Rotom doesn't run. */
+export function pollNowTitle(poll: PollView | null): string {
+  if (!poll) return "Waiting for Rotom's state before Poll now can poll.";
+  if (!poll.running) return "Rotom isn't running, so nothing can poll; Prompting Time starts it.";
+  return "Polls Slack now, also while paused.";
 }
 
 /** How the last poll went, such as "Last poll 1:30 PM · 2 new". */
@@ -44,7 +52,7 @@ export function Header(props: { store: PageStore }) {
           <Button
             onClick={() => void props.store.poll("round")}
             disabled={!poll()?.running || busy()}
-            title={poll() && !poll()!.running ? "Rotom isn't running, so nothing can poll; Prompting Time starts it." : "Polls Slack now, also while paused."}
+            title={pollNowTitle(poll())}
           >
             {busy() && outcome()?.action === "round" ? "Polling…" : "Poll now"}
           </Button>

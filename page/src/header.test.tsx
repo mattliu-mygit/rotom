@@ -96,6 +96,25 @@ describe("the header", () => {
     expect(pollNow.getAttribute("title")).toMatch(/isn't running/);
   });
 
+  it("while Rotom's state is still being read, turns Poll now off and says it waits for that state", async () => {
+    const { actions } = rotom();
+    const { container } = renderWithFakeHost({ actions: { ...actions, tasks: () => new Promise<TasksResponse>(() => {}) } });
+    const pollNow = await within(header(container)).findByRole("button", { name: "Poll now" });
+    expect(pollNow).toBeDisabled();
+    expect(pollNow.getAttribute("title")).toBe("Waiting for Rotom's state before Poll now can poll.");
+    expect(within(header(container)).getByRole("button", { name: "Pause" })).toBeDisabled();
+  });
+
+  it("stopped and paused, says Paused as Prompting Time's row does, with Poll now off", async () => {
+    const { actions } = rotom({ running: false, paused: true });
+    const { container } = renderWithFakeHost({ actions });
+    await within(header(container)).findByText("Paused: Rotom polls only when you press Poll now.");
+    expect(header(container)).not.toHaveTextContent("Not running");
+    const pollNow = within(header(container)).getByRole("button", { name: "Poll now" });
+    expect(pollNow).toBeDisabled();
+    expect(pollNow.getAttribute("title")).toMatch(/isn't running/);
+  });
+
   it("shows a failed Poll now and a failed last poll in red", async () => {
     const { fake, actions } = rotom({ last: { at: POLLING.last!.at, trigger: "schedule", added: null, error: "Slack said invalid_auth" } });
     fake.roundFails = "Rotom isn't running, so nothing can poll; start it in Prompting Time";
@@ -114,7 +133,9 @@ describe("the header's words", () => {
   it("say what the polls do and how the last went", () => {
     expect(scheduleWords({ ...POLLING, next_at: null })).toBe("Polls every 10 min");
     expect(scheduleWords({ ...POLLING, paused: true })).toMatch(/^Paused/);
-    expect(scheduleWords({ ...POLLING, running: false, paused: true })).toMatch(/^Not running/);
+    expect(scheduleWords({ ...POLLING, running: false })).toMatch(/^Not running/);
+    // Paused before not running, as Prompting Time's row says.
+    expect(scheduleWords({ ...POLLING, running: false, paused: true })).toMatch(/^Paused/);
     const at = POLLING.last!.at;
     expect(lastWords({ at, trigger: "round", added: 1, error: null })).toBe(`Last poll ${clockTime(at)} · 1 new`);
     expect(lastWords({ at, trigger: "round", added: 3, error: "Threads: ratelimited" })).toBe(`Last poll ${clockTime(at)} · 3 new, but part of it failed: Threads: ratelimited`);

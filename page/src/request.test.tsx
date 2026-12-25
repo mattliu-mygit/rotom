@@ -1,7 +1,8 @@
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { describe, expect, it } from "vitest";
-import type { AgentChoice, AgentChoices, ChatItem, ChatSummary } from "solid-ditto/chat";
+import type { AgentChoice, AgentChoices, ChatItem, ChatStatus, ChatSummary } from "solid-ditto/chat";
 import type { RequestResponse } from "./api.gen";
+import { stateWords } from "./Request";
 import { APPROVAL_ID, REQUEST_ID, requestAnswer, workingItems } from "./fixtures";
 import { renderWithFakeHost } from "./test/host";
 import appCss from "./app.css?raw";
@@ -296,5 +297,29 @@ describe("an approval card", () => {
     await waitFor(() => expect(answer).toBeEnabled());
     fireEvent.click(answer);
     await waitFor(() => expect(answered).toEqual([[REQUEST_ID, APPROVAL_ID, "--answer", "BLUE"]]));
+  });
+});
+
+describe("the line above the chat", () => {
+  // A Record, so a chat status Ditto adds fails the typecheck until it has a row here.
+  const running: Record<ChatStatus, string> = {
+    idle: "Working",
+    waiting: "Starting",
+    running: "Working",
+    needs_you: "Waiting for you",
+    stopping: "Stopping",
+  };
+  it.each(Object.entries(running) as [ChatStatus, string][])("says a running request whose chat is %s is %s", (status, words) => {
+    expect(stateWords("running", status)).toBe(words);
+  });
+
+  it("says Running before the chat's status is read, and a request's own state once it isn't running", () => {
+    expect(stateWords("running", undefined)).toBe("Running");
+    for (const status of Object.keys(running) as ChatStatus[]) {
+      expect(stateWords("queued", status)).toBe("Waiting for Rotom to take it");
+      expect(stateWords("done", status)).toBe("Done");
+      expect(stateWords("failed", status)).toBe("Failed");
+      expect(stateWords("stopped", status)).toBe("Stopped");
+    }
   });
 });
