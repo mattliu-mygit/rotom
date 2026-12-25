@@ -77,7 +77,8 @@ unread there, it comes back to Pings. The action log (`<state>/log.jsonl`) keeps
 the tasks it deleted.
 
 Rotom's page reads a request's newest 80 chat items (`request-view --limit 80`), and older ones 80 at
-a time as you ask for them (`--before`), so a long request reads and draws as fast as a short one.
+a time as you scroll up or press **Show older messages** (`--before`), so a long request reads and
+draws as fast as a short one.
 
 ## What Rotom changes in Slack
 

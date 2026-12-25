@@ -1,4 +1,4 @@
-import { waitFor, within } from "@testing-library/dom";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { describe, expect, it } from "vitest";
 import type { ChatItem } from "solid-ditto/chat";
 import type { RequestResponse } from "./api.gen";
@@ -98,6 +98,20 @@ describe("the page's reads", () => {
     expect(store.state.request!.chat!.items).toHaveLength(161);
     expect(store.state.request!.chat!.items[110]).toBe(unchanged);
     expect(store.state.request?.request?.state).toBe("done");
+  });
+
+  it("reads the items before the oldest shown when the reader asks AgentChat for older messages, and shows them", async () => {
+    const { fake, actions } = rotom(200);
+    const { container } = renderWithFakeHost({ actions, openOnReady: "/request" });
+    const page = within(container);
+    await page.findByText("message 199");
+    expect(page.queryByText("message 119")).toBeNull();
+
+    fireEvent.click(await page.findByRole("button", { name: "Show older messages" }));
+    await page.findByText("message 119");
+    expect(fake.views.at(-1)).toEqual(["--id", REQUEST_ID, "--before", "120", "--limit", String(CHAT_WINDOW)]);
+    expect(page.getByText("message 40")).toBeInTheDocument();
+    expect(page.queryByText("message 39")).toBeNull();
   });
 
   it("reads nothing for the poll's schedule, the tasks alone for a task's file, and keeps the tasks that didn't change", async () => {

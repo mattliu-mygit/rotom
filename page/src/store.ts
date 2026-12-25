@@ -1,8 +1,7 @@
 import { createStore, reconcile, snapshot } from "solid-js";
 import type { AgentChoice, AgentChoices, Ai, ChatList, ChatReply } from "solid-ditto/chat";
-import { CallError, connectHost, type HostLink } from "solid-ditto/plugin-page";
+import { CallError, connectHost, createReader, type HostLink } from "solid-ditto/plugin-page";
 import type { LogResponse, RequestResponse, TaskResponse, TasksResponse } from "./api.gen";
-import { createReader } from "./reader";
 
 /** What a route shows: the digest at "/", one task at "/tasks/<id>", the action log at "/log", or
  * a request to the agent at "/request" (the newest) or "/request/<id>". Any other route, such as a

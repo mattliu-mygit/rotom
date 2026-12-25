@@ -149,6 +149,9 @@ export function Request(props: { store: PageStore }) {
       <AgentChat
         class="r-chat"
         state={(request() && response()?.chat) || NONE}
+        // A new request, still empty, has no older items, whatever the request it replaces holds.
+        hasOlder={request() !== null && props.store.hasOlder()}
+        onLoadOlder={props.store.loadOlder}
         label="Request"
         placeholder="Ask Rotom to do something in Chrome or Slack…"
         header={
