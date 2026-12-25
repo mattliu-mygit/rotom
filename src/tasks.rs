@@ -6,6 +6,11 @@
 //! after Done or Skip, so it stays done while Slack lists nothing newer, and a skipped one stays
 //! skipped. An open ping Slack no longer lists as unread is moved to done by the poll.
 //!
+//! Each poll deletes the tasks done more than `DONE_KEPT` ago that no poll can find again
+//! ([`prune`]): link swaps sent or skipped, and pings the poll closed as read in Slack. The action
+//! log keeps what Rotom did with them. Every other task stays, since its file is what keeps it
+//! done or skipped while Slack still lists its message.
+//!
 //! A ping goes `open` → `drafting` → `ready` when Matt chooses Reply (`draft.rs`), and `ready` →
 //! `done` when he sends the draft (`send.rs`); a poll's judge may give an open ping a suggestion
 //! first (`judge.rs`).
@@ -19,6 +24,7 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -214,6 +220,42 @@ fn path(state: &Path, id: &str) -> Result<PathBuf> {
     Ok(state.join(state::TASKS).join(format!("{id}.json")))
 }
 
+/// How long a task that no poll finds again stays after it was done ([`prune`]): a week of Done
+/// on the page and in Prompting Time's rows, so `status` and `tasks`, which read every task file,
+/// stay quick however long Rotom runs.
+pub const DONE_KEPT: SignedDuration = SignedDuration::from_hours(7 * 24);
+
+/// Whether `task` was done more than [`DONE_KEPT`] before `now` and no poll finds it again: a link
+/// swap sent or skipped, whose message is older than any search's window (an hour before the
+/// cursor), or a ping the poll closed as read in Slack, which Slack lists again only for a newer
+/// message, which then makes a task as it would have moved this one. A ping Matt marked Done,
+/// skipped, or answered through Rotom stays, since Slack may still list its message as unread,
+/// and its file is what keeps it done (and a sent reply's `reply_ts` from coming back as a ping).
+fn prunable(task: &Task, now: Timestamp) -> bool {
+    let finished = match task.kind {
+        Kind::LinkSwap => matches!(task.state, State::Done | State::Skipped),
+        Kind::Ping => task.state == State::Done && task.closed == Some(Closed::ReadInSlack),
+    };
+    finished
+        && (task.updated_at.parse::<Timestamp>()).is_ok_and(|at| now.duration_since(at) > DONE_KEPT)
+}
+
+/// Deletes the task files [`prunable`] at `now`, and returns how many it deleted.
+pub fn prune(state: &Path, now: Timestamp) -> Result<usize> {
+    let mut pruned = 0;
+    for task in all(state)? {
+        if prunable(&task, now) {
+            let path = path(state, &task.id)?;
+            match fs::remove_file(&path) {
+                Ok(()) => pruned += 1,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("can't delete {}: {error}", path.display())),
+            }
+        }
+    }
+    Ok(pruned)
+}
+
 pub fn exists(state: &Path, id: &str) -> bool {
     path(state, id).is_ok_and(|path| path.exists())
 }
@@ -280,5 +322,58 @@ mod tests {
         fs::write(folder.join("ping-C1.json"), "{").unwrap();
         let error = all(state.path()).unwrap_err();
         assert!(error.contains("ping-C1.json is not a task"), "{error}");
+    }
+
+    /// A task `id` of `kind` in `state`, closed as `closed`, last changed `days` ago.
+    fn task(id: &str, kind: &str, state: &str, closed: Option<&str>, days: i64) -> Task {
+        let updated = Timestamp::now() - SignedDuration::from_hours(days * 24);
+        let mut task = serde_json::json!({
+            "id": id, "kind": kind, "state": state, "channel": "C1", "channel_label": "#general",
+            "ts": "1700000000.000100", "permalink": "https://example.slack.com/archives/C1/p1",
+            "created_at": updated.to_string(), "updated_at": updated.to_string(),
+        });
+        if let Some(closed) = closed {
+            task["closed"] = closed.into();
+        }
+        serde_json::from_value(task).unwrap()
+    }
+
+    #[test]
+    fn prune_deletes_only_what_was_done_over_a_week_ago_and_no_poll_finds_again() {
+        let state = tempfile::tempdir().unwrap();
+        fs::create_dir_all(state.path().join(state::TASKS)).unwrap();
+        let tasks = [
+            task("swap-sent", "link_swap", "done", None, 8),
+            task("swap-skipped", "link_swap", "skipped", None, 8),
+            task("ping-read", "ping", "done", Some("read_in_slack"), 8),
+            // Slack may list these again, and only their files keep them done or skipped.
+            task("ping-done-by-matt", "ping", "done", None, 30),
+            task("ping-skipped", "ping", "skipped", None, 30),
+            // Still to act on, however old.
+            task("swap-failed", "link_swap", "failed", None, 30),
+            task("ping-open", "ping", "open", None, 30),
+            // Done within the week.
+            task("ping-read-lately", "ping", "done", Some("read_in_slack"), 6),
+            task("swap-sent-lately", "link_swap", "done", None, 6),
+        ];
+        for task in &tasks {
+            write(state.path(), task).unwrap();
+        }
+        assert_eq!(prune(state.path(), Timestamp::now()).unwrap(), 3);
+        let mut left: Vec<String> = (all(state.path()).unwrap().into_iter())
+            .map(|task| task.id)
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "ping-done-by-matt",
+                "ping-open",
+                "ping-read-lately",
+                "ping-skipped",
+                "swap-failed",
+                "swap-sent-lately"
+            ]
+        );
     }
 }

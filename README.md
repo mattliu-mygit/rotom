@@ -66,6 +66,13 @@ address and organization, how often Rotom polls, and the AI and models that sugg
 replies. [`examples/settings.toml`](examples/settings.toml) shows each key with its default, and
 `schemas/settings.json` describes them. Rotom reads no Slack until `workspace_url` is set.
 
+## What Rotom keeps
+
+Each poll deletes the tasks done more than 7 days ago that no poll would find again: link swaps you
+sent or skipped, and pings Rotom moved to Done because you read them in Slack. The action log
+(`<state>/log.jsonl`) keeps what Rotom did with them. A ping you marked Done or skipped, or answered
+through Rotom, stays, since Slack may still list it as unread and its file is what keeps it done.
+
 ## What Rotom changes in Slack
 
 Rotom reads Slack as you. Of its actions, only **Send** changes Slack, and only after you confirm

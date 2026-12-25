@@ -21,6 +21,9 @@
 //! The judge, last: one model call on the pings this poll wrote, when it wrote any, suggesting
 //! which need a reply (`judge.rs`). Its failure is a problem in the report; the pings stay without
 //! a suggestion, and later polls don't ask about them again.
+//!
+//! Then the prune: the tasks done more than a week ago that no poll finds again go
+//! (`tasks::prune`); a failure is a problem in the report.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -91,6 +94,9 @@ pub fn poll(state: &Path, settings: &Settings) -> Result<Report> {
     }
     pings(state, settings, &slack, started, &mut report);
     if let Err(problem) = judge::judge(state, settings, &report.fresh) {
+        report.problems.push(problem);
+    }
+    if let Err(problem) = tasks::prune(state, Timestamp::now()) {
         report.problems.push(problem);
     }
     Ok(report)

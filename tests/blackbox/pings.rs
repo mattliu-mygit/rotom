@@ -707,3 +707,41 @@ fn a_newer_dm_message_brings_a_done_dm_back() {
     assert_eq!(back["detail"], "or coffee?");
     assert_eq!(rows(&rotom).len(), 1);
 }
+
+/// Sets task `id`'s last change `days` ago, as if it had been done that long.
+fn age(rotom: &Rotom, id: &str, days: i64) {
+    let mut file = task(rotom, id);
+    let at = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(days * 24);
+    file["updated_at"] = at.to_string().into();
+    let path = rotom.state.join(format!("tasks/{id}.json"));
+    fs::write(path, serde_json::to_string_pretty(&file).unwrap()).unwrap();
+}
+
+/// A poll deletes a ping it closed as read in Slack over a week ago, which Slack no longer lists,
+/// and keeps one Matt marked Done, which Slack still lists as unread and which would come back
+/// without its file.
+#[test]
+fn a_poll_deletes_pings_read_in_slack_over_a_week_ago_and_keeps_those_matt_marked_done() {
+    let World { rotom, slack, .. } = world();
+    let first = slack.post_as(OTHER, &TEAM, 2, "<@U0000000001> one");
+    slack.ping("at_user", &first);
+    let second = slack.post_as(OTHER, &TEAM, 1, "<@U0000000001> two");
+    slack.ping("at_user", &second);
+    assert_eq!(rotom.poll_once()["added"], 2);
+    let (read, marked) = (id("ping", TEAM.id, &first), id("ping", TEAM.id, &second));
+    rotom.ok(&["done", "--item", &marked]);
+    slack.read(&first);
+    rotom.poll_once();
+    assert_eq!(task(&rotom, &read)["closed"], "read_in_slack");
+
+    // Done 8 days ago: the next poll deletes the one read in Slack.
+    age(&rotom, &read, 8);
+    age(&rotom, &marked, 8);
+    let poll = rotom.poll_once();
+    assert!(poll.get("error").is_none(), "{poll}");
+    assert!(!rotom.state.join(format!("tasks/{read}.json")).exists());
+    assert!(rows(&rotom).iter().all(|row| row["id"] != read.as_str()));
+    // Slack still lists the one Matt marked Done; its file keeps it done.
+    assert_eq!(row(&rotom, &marked)["group"], "done");
+    assert_eq!(poll["added"], 0, "{poll}");
+}

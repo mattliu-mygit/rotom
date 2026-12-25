@@ -146,8 +146,8 @@ fn request_item(state: &Path) -> Option<Item> {
 }
 
 /// The tasks as rows: those that need Matt first, then open pings, then done ones, each newest
-/// first. It reads every task file on each status, which is fine for hundreds; prune old done
-/// tasks once there are thousands.
+/// first. It reads every task file on each status, which each poll's prune keeps to the last
+/// week's done ones (`tasks::DONE_KEPT`) and those still to act on.
 fn items(state: &Path) -> Result<Vec<Item>> {
     let mut tasks = tasks::all(state)?;
     tasks.sort_by(|a, b| {
