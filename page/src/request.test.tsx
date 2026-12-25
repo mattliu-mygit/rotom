@@ -4,6 +4,7 @@ import type { AgentChoice, AgentChoices, ChatItem, ChatSummary } from "solid-dit
 import type { RequestResponse } from "./api.gen";
 import { APPROVAL_ID, REQUEST_ID, requestAnswer, workingItems } from "./fixtures";
 import { renderWithFakeHost } from "./test/host";
+import appCss from "./app.css?raw";
 
 /** Claude Code's models, as `request-choices claude` lists them. */
 const CLAUDE: AgentChoices = {
@@ -49,7 +50,7 @@ describe("the Request tab", () => {
     const fake = rotom(() => requestAnswer());
     const { container, host } = renderWithFakeHost({ actions: fake.actions });
     fireEvent.click(await within(container).findByRole("tab", { name: "Request" }));
-    await within(container).findByRole("heading", { level: 1, name: "Ask Rotom's agent" });
+    await within(container).findByRole("heading", { level: 2, name: "Ask Rotom" });
     expect(fake.calls["request-view"].at(-1)).toEqual(["--limit", "80"]);
     host.send({ type: "open", route: `/request/${REQUEST_ID}` });
     await waitFor(() => expect(fake.calls["request-view"].at(-1)).toEqual(["--id", REQUEST_ID, "--limit", "80"]));
@@ -64,7 +65,9 @@ describe("the Request tab", () => {
     expect(within(container).getAllByText("mcp__cua__get_window_state")).toHaveLength(1);
     expect(within(container).getByText("Done")).toBeInTheDocument();
     expect(within(container).getByText("Waiting")).toBeInTheDocument();
-    expect(within(container).getByText(/Claude Code · Running/)).toBeInTheDocument();
+    // The line above the chat says what the chat's status line says, not that the request runs.
+    expect(within(container).getByText(/Claude Code · Waiting for you/)).toBeInTheDocument();
+    expect(within(container).queryByText(/Running/)).toBeNull();
     expect(within(container).getByRole("heading", { name: "gh pr view 7" })).toBeInTheDocument();
     expect(within(container).getByRole("button", { name: "1 request waiting" })).toBeInTheDocument();
   });
@@ -91,6 +94,49 @@ describe("the Request tab", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("names a request's AI as the picker does, Codex for a request the settings' Codex CLI ran", async () => {
+    const fake = rotom(() => requestAnswer({ status: "idle" }, { state: "done", ai: "Codex CLI" }));
+    const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
+    await within(container).findByText(/^Codex · Done/);
+    expect(container.textContent).not.toContain("Codex CLI");
+    fireEvent.click(await within(container).findByRole("button", { name: /^Agent: / }));
+    const menu = await within(document.body).findByRole("menu");
+    expect(within(within(menu).getByRole("group", { name: /^AI/ })).getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["Claude Code", "Codex", "Devin"]);
+  });
+
+  it("an empty chat says what to ask, with suggestions that each start a request", async () => {
+    const asked: string[][] = [];
+    const fake = rotom(() => ({ ...requestAnswer(), request: null, chat: null, running: null }));
+    const { container } = renderWithFakeHost({ actions: { ...fake.actions, request: (args) => (asked.push(args), "Rotom started your request with Claude Code; follow it on Rotom's page.\n") }, openOnReady: "/request" });
+    const empty = (await within(container).findByText("Ask Rotom to do something in Chrome or Slack")).closest(".sc-empty") as HTMLElement;
+    expect(empty).toHaveTextContent("without asking first");
+    expect(empty).toHaveTextContent("Each message starts a new request");
+    const suggestions = within(within(empty).getByRole("list", { name: "Try" })).getAllByRole("button");
+    expect(suggestions.length).toBeGreaterThan(1);
+    fireEvent.click(suggestions[0]);
+    await waitFor(() => expect(asked).toEqual([["--", suggestions[0].textContent!]]));
+  });
+
+  it("says how the agent runs in a chip by the composer, rather than a paragraph above the chat", async () => {
+    const fake = rotom(waiting);
+    const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
+    const chip = await within(container).findByRole("button", { name: "Permissions: Ask" });
+    expect(chip.closest(".sc-composer")).not.toBeNull();
+    expect(chip).toHaveTextContent("Ask");
+    expect(chip.getAttribute("title")).toMatch(/Chrome and Slack.*without asking.*asks/);
+    // The intro moved into the empty chat; a request's chat starts at its first message.
+    expect(within(container).queryByText(/without asking first/)).toBeNull();
+  });
+
+  it("lays the chat out in a column the page's height, so the thread scrolls in its own box", () => {
+    const css = appCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = (selector: string) => new RegExp(`(^|\\})\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? "";
+    expect(rule(".r-page[data-fill]")).toMatch(/block-size:\s*100%/);
+    expect(rule(".r-request")).toMatch(/flex-direction:\s*column/);
+    expect(rule(".r-chat")).toMatch(/flex:\s*1 1 0/);
+    expect(rule(".r-chat")).toMatch(/min-block-size:\s*0/);
+  });
+
   it("Stop stops the running request", async () => {
     const fake = rotom(waiting);
     const stopped: string[][] = [];
@@ -107,7 +153,7 @@ describe("the Request tab", () => {
     ];
     const fake = rotom(() => requestAnswer({ status: "idle" }, { state: "failed" }), chats);
     const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
-    const heading = await within(container).findByRole("heading", { level: 1, name: "Ask Rotom's agent" });
+    const heading = await within(container).findByRole("heading", { level: 2, name: "Ask Rotom" });
     const header = heading.parentElement as HTMLElement;
     expect(within(header).getByRole("button", { name: "New request" })).toBeInTheDocument();
     fireEvent.click(within(header).getByRole("button", { name: "Your requests" }));

@@ -1,6 +1,6 @@
 import { createEffect, createSignal, Show } from "solid-js";
-import { formatLocalTime } from "solid-ditto";
-import { AgentChat, AgentPicker, ChatHistory, CONTEXT_BUDGETS, NewChatButton, type AgentChoice, type AgentChoices, type Ai, type ChatState, type ChatSummary } from "solid-ditto/chat";
+import { formatLocalTime, ShieldIcon } from "solid-ditto";
+import { AgentChat, AgentPicker, ChatHistory, ComposerChip, CONTEXT_BUDGETS, EmptyState, NewChatButton, Suggestions, type AgentChoice, type AgentChoices, type Ai, type ChatState, type ChatStatus, type ChatSummary } from "solid-ditto/chat";
 import type { RequestState } from "./api.gen";
 import type { PageStore } from "./store";
 
@@ -12,19 +12,49 @@ const STATES: Record<RequestState, string> = {
   stopped: "Stopped",
 };
 
+/** A running request's state in the words Ditto's chat uses for its chat's status, so the line
+ * above the chat says what the chat's own status line says: "Waiting for you" while an approval
+ * waits, not "Running". */
+const RUNNING: Record<ChatStatus, string> = {
+  idle: "Running",
+  waiting: "Starting",
+  running: "Running",
+  stopping: "Stopping",
+  needs_you: "Waiting for you",
+};
+
+/** What the line above the chat says of a request in `state` whose chat is `status`. */
+export const stateWords = (state: RequestState, status: ChatStatus | undefined) => (state === "running" && status ? RUNNING[status] : STATES[state]);
+
 /** The chat before Matt's first request, and after New request: empty, its composer starting one. */
 const NONE: ChatState = { format: 1, id: "", status: "idle", items: [], queue: [], queue_held: false, context: null };
 
-/** The AIs the composer's picker offers, as eevee-chat names them. */
+/** The AIs the composer's picker offers, by eevee-chat's IDs and Ditto's names for them. */
 const AIS = [
   { id: "claude", label: "Claude Code" },
-  { id: "codex", label: "Codex CLI" },
+  { id: "codex", label: "Codex" },
   { id: "devin", label: "Devin" },
 ] as const;
 
+/** The settings' names for the AIs (`ai` in settings.toml), which a request keeps as its `ai`. */
+const SETTINGS_NAMES: Record<string, Ai> = { "Claude Code": "claude", "Codex CLI": "codex", Devin: "devin" };
+
 /** The history's names for the AIs: eevee-chat's, and the settings' names a request made before
- * Rotom chose models keeps. */
-const HISTORY_AIS = [...AIS, ...AIS.map(({ label }) => ({ id: label, label }))];
+ * Rotom chose models keeps, each named as the picker names it. */
+const HISTORY_AIS = [...AIS, ...Object.entries(SETTINGS_NAMES).map(([id, ai]) => ({ id, label: AIS.find((known) => known.id === ai)!.label }))];
+
+/** A request's AI, as the settings name it, in the picker's words: "Codex CLI" reads "Codex". */
+const aiName = (name: string) => HISTORY_AIS.find((known) => known.id === name)?.label ?? name;
+
+/** How a request's agent runs, which the composer's chip says and Rotom doesn't let Matt change:
+ * level ask, with Cua's tools allowed. */
+const PERMISSIONS = {
+  label: "Ask",
+  title: "Acts in Chrome and Slack's desktop app as you without asking first: it can click, type, and send messages in Slack. It asks before anything else, and Prompting Time confirms your answer.",
+} as const;
+
+/** The requests the empty chat suggests, each sent as it reads. */
+export const SUGGESTED = ["Open the Devin session in my last ping and tell me its PR", "Summarize the unread messages in my DMs", "Find the thread where I was asked for a review today"] as const;
 
 /** What the picker shows before Rotom says what the next request starts with. */
 const FIRST: AgentChoice = { ai: "claude" };
@@ -34,11 +64,13 @@ export const requestRoute = (id: string) => `/request/${encodeURIComponent(id)}`
 /** The Request tab: a request's chat, drawn by solid-ditto's AgentChat: Matt's words, the agent's
  * messages and tool steps, and the approvals and questions it asks, each answered through Prompting
  * Time's confirmation. AgentChat draws every text as text, since the agent's come from web pages
- * and Slack. Its header holds the title, the past requests (Ditto's ChatHistory, from
+ * and Slack. The tab is a column the page's height, so the conversation scrolls in its own box,
+ * and opens at its newest message with the composer in view. Its header holds the title, the past requests (Ditto's ChatHistory, from
  * `request-list`, each opened by its route), and New request; the picker by Send chooses the AI,
  * model, and effort for the next request (`request-choose`), and Ditto's context ring beside it
  * shows how full the agent's context is, with the last turn's tokens and the request's, and offers
- * the size the next request's agent compacts at (`request-choose` too). Each message is a new
+ * the size the next request's agent compacts at (`request-choose` too); the chip on the composer's
+ * left says how the agent runs, which Rotom doesn't let Matt change. Each message is a new
  * request, and one runs at a time, so Rotom never queues a message; while one runs, a message
  * isn't sent. */
 export function Request(props: { store: PageStore }) {
@@ -130,14 +162,11 @@ export function Request(props: { store: PageStore }) {
   };
   return (
     <section class="r-request" aria-labelledby="request-heading">
-      <p class="r-quiet">
-        The agent works in Chrome and Slack's desktop app as you, without asking first: it can click, type, and send messages in Slack. Anything else it wants to run waits for your answer here, which Prompting Time confirms. Each message starts a new request.
-      </p>
       <Show when={request()}>
         {(shown) => (
           <p class="r-state">
-            {shown().ai}
-            {shown().model ? ` (${shown().model})` : ""} · {STATES[shown().state]} · {formatLocalTime(shown().created_at)}
+            {aiName(shown().ai)}
+            {shown().model ? ` (${shown().model})` : ""} · {stateWords(shown().state, response()?.chat?.status)} · {formatLocalTime(shown().created_at)}
           </p>
         )}
       </Show>
@@ -156,7 +185,8 @@ export function Request(props: { store: PageStore }) {
         placeholder="Ask Rotom to do something in Chrome or Slack…"
         header={
           <>
-            <h1 id="request-heading">Ask Rotom's agent</h1>
+            <h2 id="request-heading">Ask Rotom</h2>
+            {/* TODO(controller): pass searchLabel="Search your requests" once Ditto 0.19.2's ChatHistory takes it. */}
             <ChatHistory
               label="Your requests"
               chats={requests()}
@@ -173,6 +203,11 @@ export function Request(props: { store: PageStore }) {
             <NewChatButton label="New request" onClick={() => setFresh(true)} />
           </>
         }
+        composerToolbar={
+          <ComposerChip icon={<ShieldIcon />} label={`Permissions: ${PERMISSIONS.label}`} title={PERMISSIONS.title}>
+            {PERMISSIONS.label}
+          </ComposerChip>
+        }
         contextBudgets={CONTEXT_BUDGETS[choice().ai]}
         contextBudget={choice().context_budget}
         onContextBudget={(size) => choose({ ...choice(), context_budget: size })}
@@ -188,7 +223,13 @@ export function Request(props: { store: PageStore }) {
             onRefresh={() => void list(choice().ai, true)}
           />
         }
-        empty={<p class="r-quiet">{response() ? "Your requests show here. Try: open the Devin session in my last ping and tell me its PR." : "Reading your requests…"}</p>}
+        empty={
+          <Show when={response()} fallback={<p class="r-quiet">Reading your requests…</p>}>
+            <EmptyState title="Ask Rotom to do something in Chrome or Slack" actions={<Suggestions label="Try" items={SUGGESTED} onPick={(text) => void send(text)} />}>
+              The agent works in Chrome and Slack's desktop app as you, without asking first: it can click, type, and send messages in Slack. Anything else it wants to run waits for your answer here, which Prompting Time confirms. Each message starts a new request.
+            </EmptyState>
+          </Show>
+        }
         actions={{
           send,
           // Enter while a request runs; startRequest says why nothing is sent.

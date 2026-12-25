@@ -22,7 +22,9 @@ export function App(props: { store: PageStore }) {
     return shown.kind === "task" ? shown.id : null;
   };
   return (
-    <div class="r-page">
+    // The Request tab fills the page's height, its chat scrolling in its own box; the others grow
+    // with their content.
+    <div class="r-page" data-fill={place().kind === "request" ? "" : undefined}>
       <Tabs label="Rotom" tabs={TABS} value={place().kind === "log" || place().kind === "request" ? place().kind : "digest"} onChange={(value) => props.store.open(value === "log" ? "/log" : value === "request" ? "/request" : "/")}>
         <Show when={props.store.state.loadError}>
           {(error) => (

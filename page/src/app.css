@@ -194,12 +194,39 @@ h2 {
   flex: 1 1 16rem;
 }
 
-/* The Request tab: the conversation grows with the page, the composer under it. */
+/* The Request tab fills the page's height, as Trubbish's chat does, rather than growing with the
+   conversation: the tabs, the request's line and any note, then Ditto's chat, which takes the rest
+   of the height, so its thread scrolls in its own box, opens at the newest message, and keeps the
+   approval and the composer in view. */
+.r-page[data-fill] {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+}
+
+.r-page[data-fill] > .pt-tabs {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.r-page[data-fill] .pt-tabpanel {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
 .r-request {
-  display: grid;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
   gap: var(--s-space-12);
+  min-block-size: 0;
 }
 
 .r-chat {
-  min-block-size: 24rem;
+  flex: 1 1 0;
+  min-block-size: 0;
 }
