@@ -480,10 +480,19 @@ pub fn view(id: Option<&str>, window: Option<Window>) -> Result<()> {
                     .items;
                 &oldest
             };
-            (
-                Some(summary_of(chat, &head, first, &read.chat.items)),
-                Some(read),
-            )
+            // How the last turn ended is in the chat's newest items, which an older window
+            // leaves out.
+            let latest;
+            let newest = if read.has_newer {
+                latest = actions::read_window(&store, chat, Window::newest(WINDOW_DEFAULT))
+                    .map_err(|error| error.to_string())?
+                    .chat
+                    .items;
+                &latest
+            } else {
+                &read.chat.items
+            };
+            (Some(summary_of(chat, &head, first, newest)), Some(read))
         }
         None => (None, None),
     };

@@ -848,6 +848,8 @@ fn a_long_request_is_read_a_window_at_a_time() {
             json!(100)
         )
     );
+    // An older window's request says how the last turn ended too, though its items don't.
+    assert_eq!(older["request"], whole["request"]);
     assert_eq!(whole["chat"]["items"].as_array().unwrap().len(), 100);
     assert_eq!(window(&whole).1, json!(0));
     assert!(

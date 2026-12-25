@@ -206,12 +206,13 @@ export function createPageStore(link: HostLink) {
     );
   }
 
-  /** Puts the requests `reads` printed, windows of its chat, into the request shown
-   * (`mergeRequest`). Reconciled, not replaced, so the conversation redraws only the items that
-   * changed. */
+  /** Puts the requests `reads` printed, windows of its chat, the newest first, into the request
+   * shown (`mergeRequest`); the request and its chat's state are the newest window's, as an older
+   * window is read after it. Reconciled, not replaced, so the conversation redraws only the items
+   * that changed. */
   function showRequest(...reads: RequestResponse[]) {
     const held = state.request ? snapshot(state.request) : null;
-    const request = reads.reduce<RequestResponse | null>((merged, read) => mergeRequest(merged, read), held)!;
+    const request = reads.reduce<RequestResponse | null>((merged, read, at) => mergeRequest(merged, read, at > 0), held)!;
     setState((s) => {
       if (s.request?.request && s.request.request.id === request.request?.id) reconcile(request, "id")(s.request);
       else s.request = request;

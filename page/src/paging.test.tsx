@@ -60,7 +60,10 @@ function rotom(count: number) {
       const total = fake.items.length;
       const end = Math.min(arg(args, "--before") ?? total, total);
       const first = Math.max(0, end - (arg(args, "--limit") ?? total));
-      return windowOf(fake.items.slice(first, end), first, total);
+      const read = windowOf(fake.items.slice(first, end), first, total);
+      // An older window's state, which a Rotom before request-view read the newest items for it
+      // said as its own window's; the page keeps the newest window's.
+      return args.includes("--before") ? { ...read, request: { ...read.request!, state: "stopped" as const } } : read;
     }),
   };
   return { fake, actions };
@@ -94,6 +97,7 @@ describe("the page's reads", () => {
     ]);
     expect(store.state.request!.chat!.items).toHaveLength(161);
     expect(store.state.request!.chat!.items[110]).toBe(unchanged);
+    expect(store.state.request?.request?.state).toBe("done");
   });
 
   it("reads nothing for the poll's schedule, the tasks alone for a task's file, and keeps the tasks that didn't change", async () => {
