@@ -182,13 +182,15 @@ export function Request(props: { store: PageStore }) {
         hasOlder={request() !== null && props.store.hasOlder()}
         onLoadOlder={props.store.loadOlder}
         label="Request"
+        // Under the h2 "Ask Rotom", an approval's or a question's title is an h3.
+        headingLevel={3}
         placeholder="Ask Rotom to do something in Chrome or Slack…"
         header={
           <>
             <h2 id="request-heading">Ask Rotom</h2>
-            {/* TODO(controller): pass searchLabel="Search your requests" once Ditto 0.19.2's ChatHistory takes it. */}
             <ChatHistory
               label="Your requests"
+              searchLabel="Search your requests"
               chats={requests()}
               current={request()?.id}
               ais={HISTORY_AIS}

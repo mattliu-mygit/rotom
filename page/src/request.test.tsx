@@ -62,14 +62,16 @@ describe("the Request tab", () => {
     await within(container).findByText("Open the Devin session in my last ping and tell me its PR", { selector: "p" });
     expect(container.textContent).toContain('The page says <img src="x" onerror="alert(1)"> <b>PR 7</b>');
     expect(container.querySelector(".r-chat img, .r-chat b")).toBeNull();
-    expect(within(container).getAllByText("mcp__cua__get_window_state")).toHaveLength(1);
+    // Ditto names an MCP tool by its server and words, the name in its tooltip.
+    expect(within(container).getAllByText("cua · get window state")).toHaveLength(1);
     expect(within(container).getByText("Done")).toBeInTheDocument();
     expect(within(container).getByText("Waiting")).toBeInTheDocument();
     // The line above the chat says what the chat's status line says, not that the request runs.
     expect(within(container).getByText(/Claude Code · Waiting for you/)).toBeInTheDocument();
     expect(within(container).queryByText(/Running/)).toBeNull();
-    expect(within(container).getByRole("heading", { name: "gh pr view 7" })).toBeInTheDocument();
-    expect(within(container).getByRole("button", { name: "1 request waiting" })).toBeInTheDocument();
+    // The approval's title sits under the h2 "Ask Rotom".
+    expect(within(container).getByRole("heading", { level: 3, name: "gh pr view 7" })).toBeInTheDocument();
+    expect(within(container).getByRole("button", { name: "1 approval waiting" })).toBeInTheDocument();
   });
 
   it("Send hands the typed request to Rotom, and while one runs, sends nothing and says why", async () => {
@@ -120,8 +122,10 @@ describe("the Request tab", () => {
   it("says how the agent runs in a chip by the composer, rather than a paragraph above the chat", async () => {
     const fake = rotom(waiting);
     const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
-    const chip = await within(container).findByRole("button", { name: "Permissions: Ask" });
+    // Ditto draws a chip with nothing to choose as words, not a button; a screen reader reads its label.
+    const chip = (await within(container).findByText("Permissions: Ask")).closest(".sc-composer-chip") as HTMLElement;
     expect(chip.closest(".sc-composer")).not.toBeNull();
+    expect(within(container).queryByRole("button", { name: "Permissions: Ask" })).toBeNull();
     expect(chip).toHaveTextContent("Ask");
     expect(chip.getAttribute("title")).toMatch(/Chrome and Slack.*without asking.*asks/);
     // The intro moved into the empty chat; a request's chat starts at its first message.
@@ -161,7 +165,7 @@ describe("the Request tab", () => {
     await waitFor(() => expect(within(history).getAllByRole("option")).toHaveLength(2));
     // A request from before Rotom chose models names its AI as the settings do.
     expect(history).toHaveTextContent("Devin");
-    fireEvent.input(within(history).getByRole("combobox"), { target: { value: "hello" } });
+    fireEvent.input(within(history).getByRole("combobox", { name: "Search your requests" }), { target: { value: "hello" } });
     await waitFor(() => expect(fake.calls["request-list"].at(-1)).toEqual(["--query", "hello"]));
     await waitFor(() => expect(within(history).getAllByRole("option")).toHaveLength(1));
     fireEvent.click(within(history).getByRole("option"));
