@@ -12,12 +12,12 @@ clap = { version = "4", features = ["derive"] }
 # Runs the AI judge and the reply drafts through the agent CLI the settings name, and requests
 # through eevee-chat, eevee's chat layer, from the same rev; bump both revs together to take a new
 # eevee.
-eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "55bdc873df69f3f07566a70d1b1d457cc9549ef6" }
-eevee-chat = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "55bdc873df69f3f07566a70d1b1d457cc9549ef6" }
+eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "bef9d0f5e6b265285725300b9cf3a87b71c9ea7d" }
+eevee-chat = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "bef9d0f5e6b265285725300b9cf3a87b71c9ea7d" }
 # What eevee's crates and the plugins share of the operating system: the state folder, signals,
 # the time-limited runner and the spawn lock, and whole-file writes. From
 # eevee's rev, the one prompting-time-plugin pins too, so the build has one eevee-os.
-eevee-os = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "55bdc873df69f3f07566a70d1b1d457cc9549ef6" }
+eevee-os = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "bef9d0f5e6b265285725300b9cf3a87b71c9ea7d" }
 jiff = "1"
 jsonschema = { version = "0.65", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -35,7 +35,7 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 
 [dev-dependencies]
 # eevee's stand-in agent CLIs, which the request tests run (`eevee::fake`).
-eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "55bdc873df69f3f07566a70d1b1d457cc9549ef6", features = ["fake"] }
+eevee = { git = "https://github.com/mattliu-mygit/rust-eevee", rev = "bef9d0f5e6b265285725300b9cf3a87b71c9ea7d", features = ["fake"] }
 # Signals to the processes the tests start, and whether they still run.
 libc = "0.2"
 tempfile = "3"
