@@ -53,8 +53,10 @@ const PERMISSIONS = {
   title: "Acts in Chrome and Slack's desktop app as you without asking first: it can click, type, and send messages in Slack. It asks before anything else, and Prompting Time confirms your answer.",
 } as const;
 
-/** The requests the empty chat suggests, each sent as it reads. */
-export const SUGGESTED = ["Open the Devin session in my last ping and tell me its PR", "Summarize the unread messages in my DMs", "Find the thread where I was asked for a review today"] as const;
+/** The requests the empty chat suggests, each sent as it reads in one click, so none asks the agent
+ * to open a Slack conversation: Slack marks one it opens read, and the next poll moves its pings to
+ * Done. */
+export const SUGGESTED = ["Open the Devin session in my last ping and tell me its PR", "Search Slack for the messages I sent today", "Open my GitHub notifications in Chrome and list the review requests"] as const;
 
 /** What the picker shows before Rotom says what the next request starts with. */
 const FIRST: AgentChoice = { ai: "claude" };
