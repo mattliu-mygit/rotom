@@ -1,12 +1,7 @@
 // Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with
 // `npm run generate:types`.
 
-import type { AgentChoice, ChatState } from "solid-ditto/chat";
-
-/** A chat with a window of its items (eevee-chat's ChatWindow): `items[i]` is seq `first_seq + i`,
- * `has_older` and `has_newer` say whether the chat has items before and after them, and `total` is
- * how many it has in all. */
-export type ChatWindow = ChatState & { first_seq: number; has_older: boolean; has_newer: boolean; total: number };
+import type { AgentChoice, ChatWindow } from "solid-ditto/chat";
 
 export type TasksResponse = { format: 1, tasks: Array<TaskView>, };
 

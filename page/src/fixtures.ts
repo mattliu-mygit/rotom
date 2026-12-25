@@ -1,5 +1,5 @@
-import type { ChatItem } from "solid-ditto/chat";
-import type { ChatWindow, LogEntry, LogResponse, RequestResponse, RequestView, TaskResponse, TasksResponse, TaskView } from "./api.gen";
+import type { ChatItem, ChatWindow } from "solid-ditto/chat";
+import type { LogEntry, LogResponse, RequestResponse, RequestView, TaskResponse, TasksResponse, TaskView } from "./api.gen";
 
 /** A task as `tasks` prints it, with its row. */
 export function taskView(task: Partial<TaskView> & Pick<TaskView, "id" | "row">): TaskView {

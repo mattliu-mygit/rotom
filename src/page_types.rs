@@ -193,7 +193,7 @@ impl From<&Task> for TaskView {
 }
 
 #[cfg(test)]
-const HEADER: &str = "// Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with\n// `npm run generate:types`.\n\nimport type { AgentChoice, ChatState } from \"solid-ditto/chat\";\n\n/** A chat with a window of its items (eevee-chat's ChatWindow): `items[i]` is seq `first_seq + i`,\n * `has_older` and `has_newer` say whether the chat has items before and after them, and `total` is\n * how many it has in all. */\nexport type ChatWindow = ChatState & { first_seq: number; has_older: boolean; has_newer: boolean; total: number };\n";
+const HEADER: &str = "// Generated from src/page_types.rs by ts-rs; don't edit. Regenerate with\n// `npm run generate:types`.\n\nimport type { AgentChoice, ChatWindow } from \"solid-ditto/chat\";\n";
 
 /// page/src/api.gen.ts as the types render now; only the test below uses it.
 #[cfg(test)]
