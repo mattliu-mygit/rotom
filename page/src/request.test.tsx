@@ -116,7 +116,7 @@ describe("the Request tab", () => {
     const suggestions = within(within(empty).getByRole("list", { name: "Try" })).getAllByRole("button");
     expect(suggestions.length).toBeGreaterThan(1);
     // A click sends, so no suggestion asks the agent to open unread conversations, which Slack would mark read.
-    expect(suggestions.map((button) => button.textContent).join("\n")).not.toMatch(/unread|DMs?\b|thread|channel/i);
+    expect(suggestions.map((button) => button.textContent).join("\n")).not.toMatch(/unread|DMs?\b|thread|channel|ping/i);
     fireEvent.click(suggestions[0]);
     await waitFor(() => expect(asked).toEqual([["--", suggestions[0].textContent!]]));
   });

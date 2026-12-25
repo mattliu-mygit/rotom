@@ -56,7 +56,7 @@ const PERMISSIONS = {
 /** The requests the empty chat suggests, each sent as it reads in one click, so none asks the agent
  * to open a Slack conversation: Slack marks one it opens read, and the next poll moves its pings to
  * Done. */
-export const SUGGESTED = ["Open the Devin session in my last ping and tell me its PR", "Search Slack for the messages I sent today", "Open my GitHub notifications in Chrome and list the review requests"] as const;
+export const SUGGESTED = ["Search Slack for the messages I sent today", "Open my GitHub notifications in Chrome and list the review requests", "Open my Devin sessions in Chrome and list the ones waiting on me"] as const;
 
 /** What the picker shows before Rotom says what the next request starts with. */
 const FIRST: AgentChoice = { ai: "claude" };
