@@ -12,13 +12,13 @@ const STATES: Record<RequestState, string> = {
   stopped: "Stopped",
 };
 
-/** A running request's state in the words Ditto's chat uses for its chat's status, so the line
- * above the chat says what the chat's own status line says: "Waiting for you" while an approval
- * waits, not "Running". */
+/** A running request's state in the words Ditto's chat status line uses for its chat's status, so
+ * the line above the chat says what the chat says under it: "Waiting for you" while an approval
+ * waits, and "Working" while the agent works, rather than "Running". */
 const RUNNING: Record<ChatStatus, string> = {
-  idle: "Running",
+  idle: "Working",
   waiting: "Starting",
-  running: "Running",
+  running: "Working",
   stopping: "Stopping",
   needs_you: "Waiting for you",
 };
