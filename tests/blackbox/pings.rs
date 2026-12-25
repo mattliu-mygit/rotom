@@ -708,18 +708,9 @@ fn a_newer_dm_message_brings_a_done_dm_back() {
     assert_eq!(rows(&rotom).len(), 1);
 }
 
-/// Sets task `id`'s last change `days` ago, as if it had been done that long.
-fn age(rotom: &Rotom, id: &str, days: i64) {
-    let mut file = task(rotom, id);
-    let at = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(days * 24);
-    file["updated_at"] = at.to_string().into();
-    let path = rotom.state.join(format!("tasks/{id}.json"));
-    fs::write(path, serde_json::to_string_pretty(&file).unwrap()).unwrap();
-}
-
 /// A poll deletes a ping it closed as read in Slack over a week ago, which Slack no longer lists,
-/// and keeps one Matt marked Done, which Slack still lists as unread and which would come back
-/// without its file.
+/// and keeps one Matt marked Done over a week ago that Slack still lists as unread, which would
+/// come back without its file.
 #[test]
 fn a_poll_deletes_pings_read_in_slack_over_a_week_ago_and_keeps_those_matt_marked_done() {
     let World { rotom, slack, .. } = world();
@@ -733,15 +724,65 @@ fn a_poll_deletes_pings_read_in_slack_over_a_week_ago_and_keeps_those_matt_marke
     slack.read(&first);
     rotom.poll_once();
     assert_eq!(task(&rotom, &read)["closed"], "read_in_slack");
+    assert!(task(&rotom, &read).get("seen_at").is_none());
 
-    // Done 8 days ago: the next poll deletes the one read in Slack.
-    age(&rotom, &read, 8);
-    age(&rotom, &marked, 8);
+    // Done, and last seen in Slack's unread lists, 8 days ago: the next poll deletes the one read
+    // in Slack.
+    rotom.age_task(&read, "updated_at", 8);
+    rotom.age_task(&marked, "updated_at", 8);
+    rotom.age_task(&marked, "seen_at", 8);
     let poll = rotom.poll_once();
     assert!(poll.get("error").is_none(), "{poll}");
     assert!(!rotom.state.join(format!("tasks/{read}.json")).exists());
     assert!(rows(&rotom).iter().all(|row| row["id"] != read.as_str()));
-    // Slack still lists the one Matt marked Done; its file keeps it done.
+    // Slack still lists the one Matt marked Done, which the poll records; its file keeps it done.
     assert_eq!(row(&rotom, &marked)["group"], "done");
     assert_eq!(poll["added"], 0, "{poll}");
+    let seen: jiff::Timestamp = task(&rotom, &marked)["seen_at"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(jiff::Timestamp::now().duration_since(seen) < jiff::SignedDuration::from_hours(1));
+}
+
+/// A ping Matt marked Done goes once Slack's unread lists have left it out for a week, judged only
+/// by polls that read both views to the end, and comes back as a new ping if Slack lists it again.
+#[test]
+fn a_ping_matt_dismissed_goes_a_week_after_slack_stops_listing_it_and_comes_back_if_listed_again() {
+    let World { rotom, slack, .. } = world();
+    let mention = slack.post_as(OTHER, &TEAM, 1, "<@U0000000001> can you look?");
+    slack.ping("at_user", &mention);
+    rotom.poll_once();
+    let marked = id("ping", TEAM.id, &mention);
+    rotom.ok(&["done", "--item", &marked]);
+    rotom.poll_once();
+    assert!(task(&rotom, &marked)["seen_at"].is_string());
+    slack.read(&mention);
+    rotom.poll_once();
+
+    // Done 8 days ago, but listed 6 days ago: it stays.
+    rotom.age_task(&marked, "updated_at", 8);
+    rotom.age_task(&marked, "seen_at", 6);
+    rotom.poll_once();
+    assert_eq!(row(&rotom, &marked)["group"], "done");
+
+    // Listed 8 days ago, but a poll that can't read a view whole can't tell it's gone.
+    rotom.age_task(&marked, "seen_at", 8);
+    for view in ["activity.feed", "subscriptions.thread.getView"] {
+        slack.fail(view, Some("ratelimited"));
+        assert!(rotom.poll_once()["error"].is_string());
+        assert_eq!(row(&rotom, &marked)["group"], "done");
+        slack.fail(view, None);
+    }
+
+    let poll = rotom.poll_once();
+    assert!(poll.get("error").is_none(), "{poll}");
+    assert!(!rotom.state.join(format!("tasks/{marked}.json")).exists());
+
+    // Matt marks it unread in Slack: it comes back to Pings.
+    slack.ping("at_user", &mention);
+    assert_eq!(rotom.poll_once()["added"], 1);
+    assert_eq!(row(&rotom, &marked)["group"], "pings");
+    assert_eq!(task(&rotom, &marked)["state"], "open");
 }

@@ -609,6 +609,43 @@ fn the_reply_rotom_sent_to_a_top_level_mention_doesnt_come_back_as_its_threads_p
     assert_eq!(task(&rotom, &thread)["state"], "open");
 }
 
+/// A mention answered through Rotom stays while Slack lists the reply Rotom sent, whose `ts` only
+/// its file holds, and goes a week after Slack stops listing it.
+#[test]
+fn a_ping_answered_through_rotom_stays_while_slack_lists_its_reply() {
+    let World { rotom, slack, .. } = world();
+    let top = slack.post_as(OTHER, &TEAM, 1, "<@U0000000001> can you look?");
+    slack.ping("at_user", &top);
+    rotom.poll_once();
+    let id = ping_id(&top);
+    rotom.answer_draft("Looking now.");
+    rotom.ok(&["reply", "--item", &id]);
+    let (_, fingerprint) = print(&rotom, &id);
+    rotom.ok(&["send", "--item", &id, "--expect", &fingerprint]);
+
+    // Matt read the mention in Slack, but the Threads view lists the thread his reply started,
+    // with that reply as its newest unread one.
+    slack.read(&top);
+    slack.follow(&TEAM, &top, false);
+    rotom.age_task(&id, "updated_at", 8);
+    rotom.poll_once();
+    assert_eq!(task(&rotom, &id)["state"], "done");
+    rotom.age_task(&id, "seen_at", 8);
+    rotom.poll_once();
+    assert_eq!(task(&rotom, &id)["state"], "done");
+    let thread = format!("thread-{}-{}", TEAM.id, top.replace('.', "-"));
+    assert!(!rotom.state.join(format!("tasks/{thread}.json")).exists());
+
+    // Once Slack lists it no more, it goes a week later.
+    slack.read_thread(&top);
+    rotom.poll_once();
+    assert!(rotom.state.join(format!("tasks/{id}.json")).exists());
+    rotom.age_task(&id, "seen_at", 8);
+    rotom.poll_once();
+    assert!(!rotom.state.join(format!("tasks/{id}.json")).exists());
+    assert!(!rotom.state.join(format!("tasks/{thread}.json")).exists());
+}
+
 #[test]
 fn a_draft_in_a_long_thread_reads_its_parent_and_newest_replies() {
     let World { rotom, slack, .. } = world();

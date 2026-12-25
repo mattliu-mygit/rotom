@@ -69,9 +69,12 @@ replies. [`examples/settings.toml`](examples/settings.toml) shows each key with 
 ## What Rotom keeps
 
 Each poll deletes the tasks done more than 7 days ago that no poll would find again: link swaps you
-sent or skipped, and pings Rotom moved to Done because you read them in Slack. The action log
-(`<state>/log.jsonl`) keeps what Rotom did with them. A ping you marked Done or skipped, or answered
-through Rotom, stays, since Slack may still list it as unread and its file is what keeps it done.
+sent or skipped, and pings Rotom moved to Done because you read them in Slack. A ping you marked
+Done or skipped, or answered through Rotom, stays while Slack lists it as unread, since its file is
+what keeps it done; it goes once Slack's unread lists have left it out for 7 days, judged only by
+polls that read those lists to the end. If Slack lists it again after that, as when you mark it
+unread there, it comes back to Pings. The action log (`<state>/log.jsonl`) keeps what Rotom did with
+the tasks it deleted.
 
 Rotom's page reads a request's newest 80 chat items (`request-view --limit 80`), and older ones 80 at
 a time as you ask for them (`--before`), so a long request reads and draws as fast as a short one.

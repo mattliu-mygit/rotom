@@ -16,14 +16,17 @@
 //! marks nothing read in Slack. A failure here is recorded in `slack-pings-problem`, which `status`
 //! shows as a blocker, and never undoes the link swap's tasks or its cursor. Only an open ping
 //! closes as read in Slack, with or without a suggestion: one being drafted, or with a draft ready,
-//! stays for Matt to send or skip.
+//! stays for Matt to send or skip. Each ping Matt dismissed (marked Done, skipped, or answered
+//! through Rotom) that the views list, under its task's ID or as the reply Rotom sent, gets the
+//! poll's time as its `seen_at`, which the prune reads.
 //!
 //! The judge, last: one model call on the pings this poll wrote, when it wrote any, suggesting
 //! which need a reply (`judge.rs`). Its failure is a problem in the report; the pings stay without
 //! a suggestion, and later polls don't ask about them again.
 //!
-//! Then the prune: the tasks done more than a week ago that no poll finds again go
-//! (`tasks::prune`); a failure is a problem in the report.
+//! Then the prune (`tasks::prune`): the tasks done more than a week ago that no poll will find
+//! again go, among them the pings Matt dismissed that the views haven't listed for a week, which
+//! only a poll that read both views to the end deletes. A failure is a problem in the report.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -92,11 +95,11 @@ pub fn poll(state: &Path, settings: &Settings) -> Result<Report> {
         }
         Err(error) => report.problems.push(error.to_string()),
     }
-    pings(state, settings, &slack, started, &mut report);
+    let lists_read_whole = pings(state, settings, &slack, started, &mut report);
     if let Err(problem) = judge::judge(state, settings, &report.fresh) {
         report.problems.push(problem);
     }
-    if let Err(problem) = tasks::prune(state, Timestamp::now()) {
+    if let Err(problem) = tasks::prune(state, Timestamp::now(), lists_read_whole) {
         report.problems.push(problem);
     }
     Ok(report)
@@ -153,6 +156,7 @@ fn link_swap(
             suggestion: None,
             draft: None,
             reply_ts: None,
+            seen_at: None,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -168,28 +172,32 @@ fn link_swap(
 }
 
 /// Adds a ping task for each new ping in the Activity view, then the Threads view, up to
-/// `MAX_NEW_PINGS`, then moves the open pings Slack no longer lists to Done. A view that fails is
-/// a problem in `report` and in `slack-pings-problem`; the other view still runs.
+/// `MAX_NEW_PINGS`, then updates the pings already there from what the views listed
+/// ([`reconcile`]). A view that fails is a problem in `report` and in `slack-pings-problem`; the
+/// other view still runs. Returns whether it read both views to the end and recorded what they
+/// listed, so the prune may take a dismissed ping they no longer list as gone from them.
 fn pings(
     state: &Path,
     settings: &Settings,
     slack: &Slack,
     started: Timestamp,
     report: &mut Report,
-) {
+) -> bool {
     let views: [(&str, View); 2] = [("Activity", activity::unread), ("Threads", threads::unread)];
     let mut names = Names::default();
     let mut room = MAX_NEW_PINGS;
     let mut problems = Vec::new();
-    // The task IDs of every ping the views listed, also those past `room`, and whether Rotom read
-    // each view to its end, in the order of `views`.
+    // The task IDs and message `ts`s of every ping the views listed, also those past `room`, and
+    // whether Rotom read each view to its end, in the order of `views`.
     let mut listed = HashSet::new();
+    let mut listed_ts = HashSet::new();
     let mut read_threads = HashSet::new();
     let mut complete = [false; 2];
     for ((view, unread), complete) in views.into_iter().zip(&mut complete) {
         let added = unread(slack).map_err(|error| (0, error)).and_then(|found| {
             *complete = found.complete;
             listed.extend(found.pings.iter().map(task_id));
+            listed_ts.extend(found.pings.iter().map(|ping| ping.ts.clone()));
             read_threads.extend(
                 found
                     .read_threads
@@ -227,7 +235,16 @@ fn pings(
         report.added += added;
     }
     let [activity, threads] = complete;
-    if let Err(error) = close_read(state, &listed, &read_threads, activity, threads, started) {
+    let lists = Lists {
+        ids: &listed,
+        ts: &listed_ts,
+        read_threads: &read_threads,
+        activity,
+        threads,
+    };
+    let reconciled = reconcile(state, &lists, started);
+    let read_whole = activity && threads && reconciled.is_ok();
+    if let Err(error) = reconciled {
         problems.push(error);
     }
     let path = state.join(state::SLACK_PINGS_PROBLEM);
@@ -241,6 +258,7 @@ fn pings(
         }
         report.problems.extend(problems);
     }
+    read_whole
 }
 
 /// Writes a ping task for each of `found` that has none yet, and moves a thread's or DM's task to
@@ -318,24 +336,42 @@ fn moves(ping: &slack::Ping, old: &Task) -> bool {
         && slack::ts_order(&ping.ts) > slack::ts_order(&old.ts)
 }
 
-/// Moves each open ping missing from `listed` to Done as read in Slack, and logs it, when Rotom
-/// read every view that could list it to the end: Activity for any ping, and Threads too for a
-/// thread's (`activity`, `threads`); and a thread's ping the Threads view showed read
-/// (`read_threads`), however far Rotom read it.
-fn close_read(
-    state: &Path,
-    listed: &HashSet<String>,
-    read_threads: &HashSet<String>,
+/// What one poll's views listed.
+struct Lists<'a> {
+    /// The task IDs of every ping they listed ([`task_id`]).
+    ids: &'a HashSet<String>,
+    /// The message `ts` of every ping they listed.
+    ts: &'a HashSet<String>,
+    /// The thread pings the Threads view showed read.
+    read_threads: &'a HashSet<String>,
+    /// Whether Rotom read the Activity view, and the Threads view, to the end.
     activity: bool,
     threads: bool,
-    now: Timestamp,
-) -> Result<()> {
+}
+
+/// Updates the ping tasks from what the views listed (`lists`):
+/// - moves each open ping they don't list to Done as read in Slack, and logs it, when Rotom read
+///   every view that could list it to the end: Activity for any ping, and Threads too for a
+///   thread's; and a thread's ping the Threads view showed read, however far Rotom read it;
+/// - records `now` as `seen_at` on each ping Matt dismissed that they list, under its ID or as its
+///   reply (`reply_ts`), however far Rotom read them, so the prune keeps it while Slack can still
+///   bring it back.
+fn reconcile(state: &Path, lists: &Lists, now: Timestamp) -> Result<()> {
     for mut task in tasks::all(state)? {
+        if task.dismissed() {
+            let reply_listed = (task.reply_ts.as_ref()).is_some_and(|ts| lists.ts.contains(ts));
+            if lists.ids.contains(&task.id) || reply_listed {
+                task.seen_at = Some(now.to_string());
+                tasks::write(state, &task)?;
+            }
+            continue;
+        }
         let read_whole = match task.reason {
-            Some(Reason::Thread) => activity && threads,
-            _ => activity,
+            Some(Reason::Thread) => lists.activity && lists.threads,
+            _ => lists.activity,
         };
-        let read = (read_whole && !listed.contains(&task.id)) || read_threads.contains(&task.id);
+        let read =
+            (read_whole && !lists.ids.contains(&task.id)) || lists.read_threads.contains(&task.id);
         if task.kind != Kind::Ping || crate::draft::acting_state(&task) != State::Open || !read {
             continue;
         }
@@ -394,6 +430,7 @@ fn ping_task(
         suggestion: None,
         draft: None,
         reply_ts: None,
+        seen_at: None,
         created_at: now.clone(),
         updated_at: now,
     })

@@ -53,8 +53,10 @@ bin/rotom task --item <task id>   # one task with its links, problem, and action
 bin/rotom log | jq '.entries[:20]'
 ```
 
-- `kind` is `link_swap` or `ping`. Each poll deletes the link swaps sent or skipped, and the pings
-  read in Slack, done more than 7 days ago; `log` keeps what Rotom did with them.
+- `kind` is `link_swap` or `ping`. Each poll deletes the tasks done more than 7 days ago that no
+  poll will find again: link swaps sent or skipped, pings read in Slack, and pings the user marked
+  Done, skipped, or answered that Slack's unread lists have also left out for 7 days. `log` keeps
+  what Rotom did with them.
 - `state` is `open` (a ping in Pings), `drafting`, `ready` (waits for the user to Send), `failed`
   (`problem` says why; each poll tries again), `done`, or `skipped`.
 - `suggestion.action` is `reply` or `none`, with `why`: the AI's guess whether the ping needs a

@@ -361,6 +361,15 @@ impl Rotom {
         let text = fs::read_to_string(self.state.join("last-poll")).ok()?;
         Some(serde_json::from_str(&text).unwrap())
     }
+
+    /// Sets task `id`'s time `field`, such as `updated_at`, `days` ago, as if that long had passed.
+    pub fn age_task(&self, id: &str, field: &str, days: i64) {
+        let path = self.state.join(format!("tasks/{id}.json"));
+        let mut file: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let at = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(days * 24);
+        file[field] = at.to_string().into();
+        fs::write(path, serde_json::to_string_pretty(&file).unwrap()).unwrap();
+    }
 }
 
 /// One run of the stand-in `claude`: `judge` or `draft`, by its prompt, and how it was started.
