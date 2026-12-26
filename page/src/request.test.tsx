@@ -36,7 +36,7 @@ function rotom(view: () => RequestResponse, chats: ChatSummary[] = []) {
     "request-list": (args) => {
       record("request-list", args);
       const query = args.includes("--query") ? args[args.indexOf("--query") + 1].toLowerCase() : "";
-      return { chats: chats.filter((chat) => chat.title?.toLowerCase().includes(query)), next: null };
+      return { chats: chats.filter((chat) => (chat.title ?? "").toLowerCase().includes(query)), next: null };
     },
     "request-choices": (args) => (record("request-choices", args), CLAUDE),
     "request-choose": (args) => (record("request-choose", args), (next = JSON.parse(args[0]) as AgentChoice)),
@@ -157,6 +157,7 @@ describe("the Request tab", () => {
     const chats: ChatSummary[] = [
       { id: REQUEST_ID, title: "Open the Devin session in my last ping and tell me its PR", started_at: 1, last_at: Date.now() - 60_000, ai: "claude", model: null, status: "idle", messages: 1 },
       { id: earlier, title: "Say hello", started_at: 1, last_at: Date.now() - 86_400_000, ai: "Devin", model: null, status: "idle", messages: 1 },
+      { id: "00112233445566778899aabbccddeeff", title: null, started_at: 1, last_at: Date.now() - 2 * 86_400_000, ai: "claude", model: null, status: "idle", messages: 0 },
     ];
     const fake = rotom(() => requestAnswer({ status: "idle" }, { state: "failed" }), chats);
     const { container } = renderWithFakeHost({ actions: fake.actions, openOnReady: "/request" });
@@ -165,9 +166,14 @@ describe("the Request tab", () => {
     expect(within(header).getByRole("button", { name: "New request" })).toBeInTheDocument();
     fireEvent.click(within(header).getByRole("button", { name: "Your requests" }));
     const history = await within(document.body).findByRole("dialog", { name: "Your requests" });
-    await waitFor(() => expect(within(history).getAllByRole("option")).toHaveLength(2));
+    await waitFor(() => expect(within(history).getAllByRole("option")).toHaveLength(3));
+    // The list speaks of requests, not chats.
+    expect(within(history).getByRole("listbox", { name: "Requests" })).toBeInTheDocument();
+    expect(within(history).getAllByRole("option")[2]).toHaveTextContent("New request");
     // A request from before Rotom chose models names its AI as the settings do.
     expect(history).toHaveTextContent("Devin");
+    fireEvent.input(within(history).getByRole("combobox", { name: "Search your requests" }), { target: { value: "nothing like it" } });
+    await within(history).findByText("No requests match.");
     fireEvent.input(within(history).getByRole("combobox", { name: "Search your requests" }), { target: { value: "hello" } });
     await waitFor(() => expect(fake.calls["request-list"].at(-1)).toEqual(["--query", "hello"]));
     await waitFor(() => expect(within(history).getAllByRole("option")).toHaveLength(1));

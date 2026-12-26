@@ -193,6 +193,11 @@ export function Request(props: { store: PageStore }) {
             <ChatHistory
               label="Your requests"
               searchLabel="Search your requests"
+              listLabel="Requests"
+              loadingLabel="Loading requests…"
+              emptyLabel="No requests yet."
+              noMatchLabel="No requests match."
+              untitledLabel="New request"
               chats={requests()}
               current={request()?.id}
               ais={HISTORY_AIS}
