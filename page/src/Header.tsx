@@ -20,11 +20,11 @@ export function pollNowTitle(poll: PollView | null): string {
   return "Polls Slack now, also while paused.";
 }
 
-/** Why Pause is off, or what it does: off until Rotom's state is read, and while Rotom doesn't run,
- * since then there are no scheduled polls to skip. */
+/** What Pause does: skips the scheduled polls, at once or, while Rotom doesn't run, from when
+ * Prompting Time starts it, since `pause` only writes the file `rotom run` reads. */
 export function pauseTitle(poll: PollView | null): string {
   if (!poll) return "Waiting for Rotom's state before Pause can pause.";
-  if (!poll.running) return "Rotom isn't running, so there are no scheduled polls to skip; Prompting Time starts it.";
+  if (!poll.running) return "Rotom isn't running; this skips its scheduled polls from when Prompting Time starts it, until you resume.";
   return "Skips the scheduled polls until you resume; Poll now still polls.";
 }
 
@@ -67,13 +67,13 @@ export function Header(props: { store: PageStore }) {
           <Show
             when={poll()?.paused}
             fallback={
-              <Button onClick={() => void props.store.poll("pause")} disabled={!poll()?.running || busy()} title={pauseTitle(poll())}>
-                Pause
+              <Button onClick={() => void props.store.poll("pause")} disabled={!poll() || busy()} title={pauseTitle(poll())}>
+                {poll() && !poll()!.running ? "Pause on start" : "Pause"}
               </Button>
             }
           >
-            <Button onClick={() => void props.store.poll("resume")} disabled={busy()} title={poll()?.running ? "Polls on schedule again." : "Polls on schedule again once Prompting Time starts Rotom."}>
-              Resume
+            <Button onClick={() => void props.store.poll("resume")} disabled={busy()} title={poll()?.running ? "Polls on schedule again." : "Rotom isn't running; this polls on schedule again from when Prompting Time starts it."}>
+              {poll()?.running ? "Resume" : "Resume on start"}
             </Button>
           </Show>
         </div>

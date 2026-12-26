@@ -94,10 +94,20 @@ describe("the header", () => {
     const pollNow = within(header(container)).getByRole("button", { name: "Poll now" });
     expect(pollNow).toBeDisabled();
     expect(pollNow.getAttribute("title")).toMatch(/isn't running/);
-    // Pausing a Rotom that doesn't run would skip nothing now, so Pause is off too, saying why.
-    const pause = within(header(container)).getByRole("button", { name: "Pause" });
-    expect(pause).toBeDisabled();
-    expect(pause.getAttribute("title")).toBe("Rotom isn't running, so there are no scheduled polls to skip; Prompting Time starts it.");
+    // Pause still writes the file `rotom run` reads as it starts, so it stays on, saying it applies from then.
+    const pause = within(header(container)).getByRole("button", { name: "Pause on start" });
+    expect(pause).toBeEnabled();
+    expect(pause.getAttribute("title")).toBe("Rotom isn't running; this skips its scheduled polls from when Prompting Time starts it, until you resume.");
+  });
+
+  it("while Rotom doesn't run, Pause on start pauses, and Resume on start resumes", async () => {
+    const { fake, actions } = rotom({ running: false });
+    const { container } = renderWithFakeHost({ actions });
+    fireEvent.click(await within(header(container)).findByRole("button", { name: "Pause on start" }));
+    await within(header(container)).findByText("Paused, and not running, so Rotom doesn't poll. Prompting Time starts it.");
+    fireEvent.click(within(header(container)).getByRole("button", { name: "Resume on start" }));
+    await within(header(container)).findByRole("button", { name: "Pause on start" });
+    expect(fake.calls).toEqual(["pause", "resume"]);
   });
 
   it("while Rotom's state is still being read, turns Poll now off and says it waits for that state", async () => {
@@ -120,10 +130,10 @@ describe("the header", () => {
     const pollNow = within(header(container)).getByRole("button", { name: "Poll now" });
     expect(pollNow).toBeDisabled();
     expect(pollNow.getAttribute("title")).toMatch(/isn't running/);
-    // Resume stays on, so a stopped Rotom can still be told to poll on schedule when it starts.
-    const resume = within(header(container)).getByRole("button", { name: "Resume" });
+    // Resume, like Pause, applies from when Prompting Time starts Rotom, and says so.
+    const resume = within(header(container)).getByRole("button", { name: "Resume on start" });
     expect(resume).toBeEnabled();
-    expect(resume.getAttribute("title")).toBe("Polls on schedule again once Prompting Time starts Rotom.");
+    expect(resume.getAttribute("title")).toBe("Rotom isn't running; this polls on schedule again from when Prompting Time starts it.");
   });
 
   it("shows a failed Poll now and a failed last poll in red", async () => {
