@@ -94,6 +94,10 @@ describe("the header", () => {
     const pollNow = within(header(container)).getByRole("button", { name: "Poll now" });
     expect(pollNow).toBeDisabled();
     expect(pollNow.getAttribute("title")).toMatch(/isn't running/);
+    // Pausing a Rotom that doesn't run would skip nothing now, so Pause is off too, saying why.
+    const pause = within(header(container)).getByRole("button", { name: "Pause" });
+    expect(pause).toBeDisabled();
+    expect(pause.getAttribute("title")).toBe("Rotom isn't running, so there are no scheduled polls to skip; Prompting Time starts it.");
   });
 
   it("while Rotom's state is still being read, turns Poll now off and says it waits for that state", async () => {
@@ -102,7 +106,9 @@ describe("the header", () => {
     const pollNow = await within(header(container)).findByRole("button", { name: "Poll now" });
     expect(pollNow).toBeDisabled();
     expect(pollNow.getAttribute("title")).toBe("Waiting for Rotom's state before Poll now can poll.");
-    expect(within(header(container)).getByRole("button", { name: "Pause" })).toBeDisabled();
+    const pause = within(header(container)).getByRole("button", { name: "Pause" });
+    expect(pause).toBeDisabled();
+    expect(pause.getAttribute("title")).toBe("Waiting for Rotom's state before Pause can pause.");
   });
 
   it("stopped and paused, says Paused as Prompting Time's row does, with Poll now off", async () => {
@@ -114,6 +120,10 @@ describe("the header", () => {
     const pollNow = within(header(container)).getByRole("button", { name: "Poll now" });
     expect(pollNow).toBeDisabled();
     expect(pollNow.getAttribute("title")).toMatch(/isn't running/);
+    // Resume stays on, so a stopped Rotom can still be told to poll on schedule when it starts.
+    const resume = within(header(container)).getByRole("button", { name: "Resume" });
+    expect(resume).toBeEnabled();
+    expect(resume.getAttribute("title")).toBe("Polls on schedule again once Prompting Time starts Rotom.");
   });
 
   it("shows a failed Poll now and a failed last poll in red", async () => {

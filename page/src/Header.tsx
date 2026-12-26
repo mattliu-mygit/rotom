@@ -20,6 +20,14 @@ export function pollNowTitle(poll: PollView | null): string {
   return "Polls Slack now, also while paused.";
 }
 
+/** Why Pause is off, or what it does: off until Rotom's state is read, and while Rotom doesn't run,
+ * since then there are no scheduled polls to skip. */
+export function pauseTitle(poll: PollView | null): string {
+  if (!poll) return "Waiting for Rotom's state before Pause can pause.";
+  if (!poll.running) return "Rotom isn't running, so there are no scheduled polls to skip; Prompting Time starts it.";
+  return "Skips the scheduled polls until you resume; Poll now still polls.";
+}
+
 /** How the last poll went, such as "Last poll 1:30 PM · 2 new". */
 export function lastWords(last: LastPoll): string {
   const at = `Last poll ${clockTime(last.at)}`;
@@ -59,12 +67,12 @@ export function Header(props: { store: PageStore }) {
           <Show
             when={poll()?.paused}
             fallback={
-              <Button onClick={() => void props.store.poll("pause")} disabled={!poll() || busy()} title="Skips the scheduled polls until you resume; Poll now still polls.">
+              <Button onClick={() => void props.store.poll("pause")} disabled={!poll()?.running || busy()} title={pauseTitle(poll())}>
                 Pause
               </Button>
             }
           >
-            <Button onClick={() => void props.store.poll("resume")} disabled={busy()} title="Polls on schedule again.">
+            <Button onClick={() => void props.store.poll("resume")} disabled={busy()} title={poll()?.running ? "Polls on schedule again." : "Polls on schedule again once Prompting Time starts Rotom."}>
               Resume
             </Button>
           </Show>

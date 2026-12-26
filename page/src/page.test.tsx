@@ -416,6 +416,25 @@ describe("the log", () => {
     fireEvent.click(within(container).getByRole("tab", { name: "Log" }));
     await within(container).findByText("Rotom hasn't acted on anything yet.");
   });
+
+  it("sets entries further apart than an entry's own lines, so a wrapped title stays with its time", () => {
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    const list = document.createElement("ol");
+    list.className = "r-history r-log";
+    const item = document.createElement("li");
+    list.append(item);
+    document.body.append(list);
+    try {
+      // jsdom leaves Ditto's variables unresolved, so the rule that wins shows by its variable.
+      expect(getComputedStyle(list).gap).toBe("var(--s-space-12)");
+      expect(getComputedStyle(item).rowGap).toBe("var(--s-space-4)");
+    } finally {
+      style.remove();
+      list.remove();
+    }
+  });
 });
 
 it("follows Prompting Time's light and dark", async () => {
